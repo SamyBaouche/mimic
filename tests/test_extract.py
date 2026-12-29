@@ -150,8 +150,9 @@ def _receipt(docs):
     return docs / name, truth[name]
 
 
-def test_misread_text_is_flagged_by_the_pdf_text_layer(skill, docs):
-    """Real failure seen with Qwen2.5-VL: 'RIDECO' read as 'RIDEKO' on a receipt font."""
+def test_misread_text_is_fixed_from_the_pdf_text_layer(skill, docs):
+    """Real failure seen with Qwen2.5-VL: 'RIDECO' read as 'RIDEKO' on a receipt font.
+    The text layer has the right spelling, close enough to be the one meant: take it."""
     path, t = _receipt(docs)
     answer = {
         "vendor": {"value": t["vendor"].upper()[:-1] + "X", "confidence": 0.9},  # one bad letter
@@ -161,8 +162,8 @@ def test_misread_text_is_flagged_by_the_pdf_text_layer(skill, docs):
         "category": {"value": t["category"], "confidence": 0.9},
     }
     ex = DocumentExtractor(FakeVLM(answer), "qwen").extract(path, field_specs(skill))
-    assert ex.uncertain() == ["vendor"]
-    assert ex.fields["vendor"].note == "not found in the document text"
+    assert ex.fields["vendor"].value.lower() == t["vendor"].lower()
+    assert ex.fields["vendor"].note == "fixed from the text"
 
 
 def test_wrong_amount_is_flagged_but_right_one_is_not(skill, docs):

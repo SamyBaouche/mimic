@@ -26,6 +26,7 @@ from mimic.agent import ReplayAgent, StepResult
 from mimic.approval import ConsoleApprover, build_aliases, plan_label, plan_rows
 from mimic.config import get_settings
 from mimic.healing import Healer, HealMemory
+from mimic.ledger import Ledger, invoice_key, key_field
 from mimic.live import Screencast
 from mimic.llm import OllamaClient
 from mimic.mapping import apply_mapping, map_inputs
@@ -170,6 +171,7 @@ def run_batch(
     titles: list[str] | None = None,  # shown in the plan review (e.g. document names)
     flags: list[dict] | None = None,  # per record: parameter -> reason to double-check
     emit=None,  # callable(event dict): live events for the dashboard (see events.py)
+    ledger=None,  # Ledger: invoices already entered, to warn before entering one twice
 ) -> dict:
     emit = emit or (lambda event: None)
     settings = get_settings()
@@ -268,6 +270,19 @@ def run_batch(
             for p in secrets:  # the app never shows a password back: do not grade it
                 expected.pop(p, None)
             record_flags = flags[i - 1] if flags else {}
+            doc_name = titles[i - 1] if titles else str(i)
+            key = invoice_key(skill.name, inputs) if ledger is not None else None
+            duplicate = ledger.seen(key) if ledger is not None else None
+            if duplicate:
+                record_flags = {**record_flags, key_field(inputs): duplicate}
+            if ledger is not None:
+                ledger.note(key, doc_name)
+            if duplicate and approver is None:
+                skipped += 1
+                rows[i] = {"index": i, "status": "skipped", "error": duplicate}
+                print(f"  Task {i:>3}/{len(records)}  ⏭  skipped: {duplicate}")
+                emit({"type": "task_done", "index": i, "status": "skipped", "reason": duplicate})
+                continue
             if approver is not None:
                 title = titles[i - 1] if titles else str(next(iter(record.values()), ""))
                 decision, actions = approver.review(
@@ -362,6 +377,8 @@ def run_batch(
                     }
                 )
                 continue
+            if result.success and ledger is not None:
+                ledger.add(key, doc_name)
             results.append(result)
             expected_records.append(expected)
             executed_index.append(i)
@@ -578,6 +595,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--layout", default="v1", choices=["v1", "v2"])
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--show", action="store_true", help="Show the browser")
+    parser.add_argument(
+        "--cursor", action="store_true", help="Show a mouse pointer moving to each field (slower)"
+    )
     parser.add_argument("--no-heal", action="store_true", help="Disable self-healing (baseline)")
     parser.add_argument("--no-vision", action="store_true", help="Heal without the VLM")
     parser.add_argument("--debug", action="store_true", help="Print healing decisions")
@@ -590,6 +610,8 @@ def main(argv: list[str] | None = None) -> None:
         "--confirm-submit", action="store_true", help="Ask before each submit (use with --show)"
     )
     args = parser.parse_args(argv)
+    if args.cursor:
+        get_settings().mimic_cursor = True
 
     from mimic.store import SkillStore
 
@@ -654,6 +676,7 @@ def main(argv: list[str] | None = None) -> None:
             truth=truth,
             titles=titles,
             flags=flags,
+            ledger=Ledger() if args.docs and not truth else None,
         )
     except MissingSecret as exc:
         raise SystemExit(f"\n{exc}") from None

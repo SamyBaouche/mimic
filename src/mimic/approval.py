@@ -144,6 +144,13 @@ class ConsoleApprover:
                 return param
         return self.aliases.get(key)
 
+    def _asks_for_missing(self, actions) -> bool:
+        """Never approve a plan with an empty value: ask the person to type it instead."""
+        empty = missing_values(actions)
+        if empty:
+            self.publish({"type": "needs_value", "fields": empty})
+        return bool(empty)
+
     def confirm_submit(self, action: dict) -> bool:
         if not self.confirm_submit_enabled:
             return True
@@ -231,7 +238,7 @@ class WebApprover(ConsoleApprover):
 
     def review(self, index, total, inputs, render, title="", flags=None):
         actions = render(inputs)
-        if self.auto:
+        if self.auto and not missing_values(actions) and not is_duplicate(flags):
             self.stats["approved"] += 1
             return Decision("approve"), actions
         edits: dict = {}
@@ -249,6 +256,8 @@ class WebApprover(ConsoleApprover):
             action = msg.get("action")
             if action in ("approve", "approve_all"):
                 self.auto = action == "approve_all"
+                if self._asks_for_missing(actions):
+                    continue
                 break
             if action == "skip":
                 self.stats["skipped"] += 1
@@ -275,6 +284,8 @@ class WebApprover(ConsoleApprover):
                     }
                 )
                 if msg.get("then") == "approve" and not unknown:
+                    if self._asks_for_missing(actions):
+                        continue
                     break
         self.stats["approved"] += 1
         if edits:
@@ -289,6 +300,21 @@ class WebApprover(ConsoleApprover):
         if not ok:
             self.stats["declined_submit"] += 1
         return ok
+
+
+def is_duplicate(flags):
+    from mimic.ledger import is_duplicate as dup
+
+    return dup(flags)
+
+
+def missing_values(actions) -> list[str]:
+    """Labels of the fields that would be typed with no value."""
+    return [
+        plan_label(a)
+        for a in actions
+        if a.get("action") not in ("click", "press") and a.get("value") in (None, "None")
+    ]
 
 
 class WebWorkflowReview:

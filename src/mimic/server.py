@@ -13,19 +13,23 @@ import argparse
 import asyncio
 import json
 import threading
+import time
 import traceback
+import uuid
 import webbrowser
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from mimic.approval import WebApprover
 from mimic.config import get_settings
 from mimic.events import EventBus
+from mimic.ledger import Ledger
 
 STATIC = Path(__file__).parent / "static"
+MAX_UPLOAD = 25 * 1024 * 1024  # bytes per document
 
 
 class RunRequest(BaseModel):
@@ -38,6 +42,12 @@ class RunRequest(BaseModel):
     review: bool = True
     confirm_submit: bool = False
     heal: bool = True
+    cursor: bool = True  # draw a moving mouse pointer in the agent browser
+
+
+class TeachRequest(BaseModel):
+    name: str
+    url: str
 
 
 class RunManager:
@@ -89,6 +99,7 @@ class LiveEmitter:
 
 def workflow_runner(req: RunRequest, approver, emit) -> None:
     """The same run_workflow() as `mimic workflow run`, reviewed from the page."""
+    get_settings().mimic_cursor = req.cursor
     from mimic.approval import WebWorkflowReview
     from mimic.extract import DocumentExtractor
     from mimic.healing import Healer, HealMemory
@@ -134,6 +145,7 @@ def default_runner(req: RunRequest, approver, emit) -> None:
     """Build everything the CLI builds, then call the same run_batch()."""
     if req.workflow:
         return workflow_runner(req, approver, emit)
+    get_settings().mimic_cursor = req.cursor
     from mimic.healing import Healer, HealMemory
     from mimic.llm import OllamaClient
     from mimic.run import _load_matcher, collect_options, records_from_documents, run_batch
@@ -183,6 +195,7 @@ def default_runner(req: RunRequest, approver, emit) -> None:
         titles=titles,
         flags=flags,
         emit=emit,
+        ledger=Ledger() if req.source == "docs" and not truth else None,
     )
 
 
@@ -191,6 +204,10 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
     manager = manager or RunManager(bus)
     app = FastAPI(title="Mimic dashboard")
     app.state.manager = manager
+    from mimic.teach import Teacher
+
+    teacher = Teacher(bus.publish)
+    app.state.teacher = teacher
 
     @app.get("/")
     def index():
@@ -235,12 +252,56 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
                 )
         return out
 
+    @app.post("/api/teach", status_code=202)
+    def teach(req: TeachRequest):
+        """Open a browser on the form; the person fills one invoice, then presses Finish."""
+        if manager.running:
+            raise HTTPException(409, "A run is in progress. Stop it first.")
+        try:
+            return teacher.start(req.name, req.url)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/teach/finish")
+    def teach_finish():
+        teacher.finish()
+        return {"finishing": True}
+
+    @app.post("/api/teach/cancel")
+    def teach_cancel():
+        teacher.cancel()
+        return {"cancelled": True}
+
+    @app.post("/api/upload")
+    async def upload(files: list[UploadFile]):
+        """Invoices dropped on the page: saved under ~/.mimic/inbox/<time>/, ready to run."""
+        from mimic.extract import DOC_TYPES
+
+        stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+        folder = Path(get_settings().mimic_home) / "inbox" / stamp
+        folder.mkdir(parents=True, exist_ok=True)
+        saved, skipped = [], []
+        for f in files:
+            name = Path(f.filename or "document").name  # never a path from the browser
+            data = await f.read()
+            if Path(name).suffix.lower() not in DOC_TYPES or len(data) > MAX_UPLOAD:
+                skipped.append(name)
+                continue
+            (folder / name).write_bytes(data)
+            saved.append(name)
+        if not saved:
+            folder.rmdir()
+            raise HTTPException(400, "No readable document (PDF, photo, Excel, CSV, text, HTML).")
+        return {"path": str(folder), "saved": saved, "skipped": skipped}
+
     @app.get("/api/state")
     def state():
         return {"running": manager.running}
 
     @app.post("/api/runs", status_code=202)
     def start(req: RunRequest):
+        if teacher.busy:
+            raise HTTPException(409, "Finish teaching the form first.")
         try:
             manager.start(req)
         except RuntimeError as exc:

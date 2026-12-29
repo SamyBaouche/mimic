@@ -2,6 +2,57 @@
 
 All notable changes to Mimic. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Long invoices: Ollama gets an 8192-token context (`OLLAMA_NUM_CTX`); two pages no longer
+  overflow the default 4096.
+- Spreadsheets and email bodies are read by the text model, not the vision model; categories
+  are chosen from the line items and the seller.
+- Vendor names drop a trailing desk ("Hydro Services billing team" -> "Hydro Services").
+
+- `mimic extract eval` starts the demo app itself to read the form's choices, keeps going when
+  one document cannot be read (listed in `documents_failed`), and stacks the pages of a long
+  invoice into one picture for vision models that take a single image.
+- Ollama errors now say why (for example a model that is not pulled) instead of a bare 400.
+
+- Duplicate check: an invoice already entered (same form, vendor and number) is flagged before
+  it is entered again; the CLI skips it, the dashboard asks. Kept in `~/.mimic/entered.jsonl`.
+- A text field that is not printed on the document is left empty for you to type, instead of
+  a value the model made up.
+- Approve never sends a plan with an empty value: Mimic asks for it.
+- `mimic start` falls back to the built-in database when Postgres is not answering.
+- Dashboard: light and dark mode, green, shorter text; the Form list remembers the last form.
+
+### Added
+- `mimic start`: one command for everyone. It checks the computer, explains how to get Ollama
+  if it is missing, downloads the models the first time, starts the demo app with its invoice
+  form already learned, and opens the dashboard.
+- Teach a form from the dashboard: "Teach a new form", give the page address, fill one invoice
+  in the window that opens, press Finish; each step shows up live and the skill is learned.
+- A simpler dashboard: Form, Teach a new form, the invoices ready, Start. Every other setting is
+  under "Advanced", and "Ask before sending" is on by default.
+- Drop invoices on the dashboard (or choose files): they are saved in `~/.mimic/inbox/`, read
+  one by one, typed into the form by the agent's cursor, and each form waits for your OK
+  ("Submit and continue" or "Don't submit") before anything is sent.
+- Invoices in more shapes: long PDFs (the first two pages and the last, where totals are),
+  phone photos stored sideways (EXIF orientation applied), spreadsheets (.xlsx, .csv), HTML and
+  plain-text invoices, and emails with no attachment (the body is read instead). The attachment
+  read is the invoice, not the signature logo.
+- The final total: when the model copies the subtotal or a tax line (GST/TPS, QST/TVQ, HST,
+  VAT), the amount on the document's "Total" line is used instead and the field is flagged.
+  "Total incl. GST" counts as a total, "excluding GST" does not.
+- A harder benchmark set, generated with the sandbox in `sandbox/data/documents-hard`: two-page
+  invoices, French invoices with TPS/TVQ, sideways photos, spreadsheets and email bodies
+  (`mimic extract eval --docs sandbox/data/documents-hard`, results by layout).
+- A visible mouse cursor: with `mimic run --cursor`, `mimic workflow run --cursor`,
+  `MIMIC_CURSOR=true` or "Show cursor" in the dashboard (on by default there), a pointer glides
+  to each field, ripples on clicks and types text a few letters at a time, so you can follow
+  what the agent does. It is an overlay that never takes the clicks; runs are slower with it
+  (about 3.5 s instead of 0.2 s per invoice on the sandbox), so benchmarks leave it off.
+
+### Changed
+- MLflow telemetry is turned off by default: nothing leaves the machine.
+
 ## [1.0.0] - 2026-11-21
 
 The first complete version: learn a task from one demo, run it on spreadsheets or documents,

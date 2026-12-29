@@ -375,6 +375,11 @@ def read_documents(item: Item, wf: Workflow, skills: dict[str, Skill], extractor
         except KeyError:
             item.error = f"nothing to read at {source}"
             return
+        if not path.is_file() and source == "email.attachment":
+            body = item.context.get("email", {}).get("body", "")
+            if body.strip():  # no attachment: the invoice is written in the email itself
+                path = Path(tempfile.mkdtemp(prefix="mimic-body-")) / "email-body.txt"
+                path.write_text(body, encoding="utf-8")
         if not path.is_file():
             item.error = f"no file to read ({source})"
             return
@@ -644,9 +649,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--limit", type=int, default=None)
     r.add_argument("--yes", action="store_true", help="Do not ask before each email")
     r.add_argument("--show", action="store_true", help="Show the browser")
+    r.add_argument("--cursor", action="store_true", help="Show a mouse pointer moving (slower)")
     r.add_argument("--no-heal", action="store_true")
     r.add_argument("--results", type=Path, default=None)
     args = parser.parse_args(argv)
+    if getattr(args, "cursor", False):
+        from mimic.config import get_settings as _gs
+
+        _gs().mimic_cursor = True
 
     settings = get_settings()
     wf = load_workflow(args.file)

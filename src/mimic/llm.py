@@ -10,6 +10,19 @@ import httpx
 from mimic.config import get_settings
 
 
+def _check(r: httpx.Response) -> None:
+    """Like raise_for_status, but with Ollama's own explanation (e.g. a model not pulled)."""
+    if r.is_success:
+        return
+    try:
+        detail = r.json().get("error") or r.text
+    except ValueError:
+        detail = r.text
+    raise httpx.HTTPStatusError(
+        f"Ollama answered {r.status_code}: {detail.strip()[:300]}", request=r.request, response=r
+    )
+
+
 class OllamaClient:
     def __init__(self, host: str | None = None, timeout: float = 120.0):
         settings = get_settings()
@@ -29,12 +42,12 @@ class OllamaClient:
                 "model": model,
                 "stream": False,
                 "format": schema,
-                "options": {"temperature": 0},
+                "options": {"temperature": 0, "num_ctx": get_settings().ollama_num_ctx},
                 "messages": [{"role": "system", "content": system}, user_msg],
             },
             timeout=self.timeout,
         )
-        r.raise_for_status()
+        _check(r)
         return json.loads(r.json()["message"]["content"])
 
     def embed(self, texts: list[str], model: str | None = None) -> list[list[float]]:
@@ -43,5 +56,5 @@ class OllamaClient:
             json={"model": model or get_settings().embed_model, "input": texts},
             timeout=self.timeout,
         )
-        r.raise_for_status()
+        _check(r)
         return r.json()["embeddings"]

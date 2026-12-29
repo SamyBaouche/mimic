@@ -20,6 +20,7 @@ import shutil
 from pathlib import Path
 
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")  # local-first: nothing sent out
 
 # kind -> registered model name
 MODELS = {"risk": "mimic-risk-model", "matcher": "mimic-element-matcher"}

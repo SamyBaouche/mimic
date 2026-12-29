@@ -34,8 +34,23 @@ class Email:
             "subject": self.subject,
             "date": self.date,
             "body": self.body,
-            "attachment": str(self.attachments[0]) if self.attachments else "",
+            "attachment": str(self.document()) if self.document() else "",
         }
+
+    def document(self) -> Path | None:
+        """The attachment most likely to be the invoice: a PDF before a photo before a
+        spreadsheet, and never the signature logo when a real document is there."""
+        rank = {".pdf": 0, ".png": 1, ".jpg": 1, ".jpeg": 1, ".webp": 1, ".xlsx": 2, ".csv": 3,
+                ".html": 4, ".htm": 4, ".txt": 5}  # fmt: skip
+        docs = [p for p in self.attachments if p.suffix.lower() in rank]
+        big = [
+            p
+            for p in docs
+            if p.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}
+            or p.stat().st_size > 30_000
+        ]  # fmt: skip  small images are logos
+        pool = big or docs or self.attachments
+        return min(pool, key=lambda p: rank.get(p.suffix.lower(), 9)) if pool else None
 
 
 def read_email(path: Path, attachments_dir: Path) -> Email:

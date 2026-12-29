@@ -22,12 +22,14 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import httpx
 from PIL import Image
 
 from mimic.skills import Skill
 
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-DOC_TYPES = IMAGE_TYPES | {".pdf"}
+TEXT_DOC_TYPES = {".xlsx", ".csv", ".txt", ".html", ".htm"}  # invoices without a picture
+DOC_TYPES = IMAGE_TYPES | {".pdf"} | TEXT_DOC_TYPES
 LOW_CONFIDENCE = 0.6
 
 SYSTEM = (
@@ -39,21 +41,56 @@ SYSTEM = (
 # ---------------------------------------------------------------- documents → images
 
 
-def load_pages(path: Path, max_pages: int = 2, scale: float = 2.0) -> list[bytes]:
-    """PNG bytes for each page (PDF) or the image itself."""
+def pages_to_read(n: int) -> list[int]:
+    """All pages of a short document; for a long one the first two and the last, where
+    invoices print the vendor and number (top) and the totals (end)."""
+    return list(range(n)) if n <= 3 else [0, 1, n - 1]
+
+
+def load_pages(path: Path, scale: float = 2.0) -> list[bytes]:
+    """PNG bytes for the pages to read (PDF) or the image itself; none for text documents."""
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         import pypdfium2 as pdfium
 
         pdf = pdfium.PdfDocument(str(path))
-        pages = []
-        for i in range(min(len(pdf), max_pages)):
-            img = pdf[i].render(scale=scale).to_pil().convert("RGB")
-            pages.append(_png(img))
-        return pages
+        # render() applies the page's own /Rotate, so scanned pages saved sideways come out right
+        return [_png(pdf[i].render(scale=scale).to_pil().convert("RGB"))
+                for i in pages_to_read(len(pdf))]  # fmt: skip
     if suffix in IMAGE_TYPES:
-        return [_png(Image.open(path).convert("RGB"))]
+        from PIL import ImageOps
+
+        # Phone photos are often stored sideways with an EXIF "rotate me" tag: apply it.
+        return [_png(ImageOps.exif_transpose(Image.open(path)).convert("RGB"))]
+    if suffix in TEXT_DOC_TYPES:
+        return []
     raise ValueError(f"Unsupported document type: {path.suffix}")
+
+
+# "Hydro Services billing team", "Acme Inc. - Accounts Receivable": the company, not the desk.
+_DESK = re.compile(
+    r"[\s,\-–]+(billing|accounts?\s+receivable|accounting|invoicing|customer\s+service|support)"
+    r"(\s+(team|department|dept\.?|desk))?\s*$",
+    re.I,
+)
+
+
+def clean_vendor(name: str) -> str:
+    return _DESK.sub("", name).strip() or name
+
+
+def stack_pages(pages: list[bytes], width: int = 1100) -> bytes:
+    """Several pages as one tall picture, for models that read a single image."""
+    imgs = []
+    for data in pages:
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        imgs.append(img.resize((width, max(1, round(img.height * width / img.width)))))
+    out = Image.new("RGB", (width, sum(i.height for i in imgs)), "white")
+    y = 0
+    for img in imgs:
+        out.paste(img, (0, y))
+        y += img.height
+    return _png(out, max_side=3000)
 
 
 def _png(img: Image.Image, max_side: int = 1600) -> bytes:
@@ -64,14 +101,43 @@ def _png(img: Image.Image, max_side: int = 1600) -> bytes:
 
 
 def load_text(path: Path) -> str | None:
-    """The text layer of a PDF (None for images or scanned PDFs without text)."""
-    if path.suffix.lower() != ".pdf":
+    """The text of the document: a PDF's text layer, a spreadsheet's cells, an email body.
+    None for images and scanned PDFs, which only have pixels."""
+    suffix = path.suffix.lower()
+    if suffix in TEXT_DOC_TYPES:
+        return _text_document(path) or None
+    if suffix != ".pdf":
         return None
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(str(path))
     text = "\n".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))
     return text if text.strip() else None
+
+
+def _text_document(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".xlsx":
+        from openpyxl import load_workbook
+
+        wb = load_workbook(path, read_only=True, data_only=True)
+        rows = []
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(values_only=True):
+                cells = [f"{c:.2f}" if isinstance(c, float) else str(c)
+                         for c in row if c not in (None, "")]  # fmt: skip
+                if cells:
+                    rows.append(" | ".join(cells))
+        return "\n".join(rows)
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    if suffix in {".html", ".htm"}:
+        import html as html_lib
+
+        raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+        raw = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h\d)>", "\n", raw)
+        raw = html_lib.unescape(re.sub(r"<[^>]+>", " ", raw))
+        raw = "\n".join(re.sub(r"[ \t]+", " ", line).strip() for line in raw.splitlines())
+    return raw.strip()
 
 
 def list_documents(folder: Path) -> list[Path]:
@@ -89,12 +155,33 @@ class FieldSpec:
     example: str | None = None
     options: list[str] = field(default_factory=list)
 
+    def is_vendor(self) -> bool:
+        return self.kind == "text" and bool(
+            re.search(
+                r"vendor|supplier|fournisseur|merchant|company",
+                f"{self.parameter} {self.label}",
+                re.I,
+            )
+        )
+
+    def is_total(self) -> bool:
+        return self.kind == "number" and bool(
+            re.search(r"total|amount|montant|due|balance", f"{self.parameter} {self.label}", re.I)
+        )
+
     def describe(self) -> str:
         # The model only COPIES what is printed; deterministic code converts formats.
+        number = "copy the amount exactly as printed, with its symbols and separators"
+        if self.is_total():
+            number += (
+                "; if the document shows a subtotal, taxes (GST/TPS, QST/TVQ, HST, VAT) and a "
+                "total, give the final total to pay, taxes included"
+            )
         hint = {
-            "number": "copy the amount exactly as printed, with its symbols and separators",
+            "number": number,
             "date": "copy the date exactly as printed, do not convert it",
-            "option": f"exactly one of: {', '.join(self.options)}",
+            "option": f"exactly one of: {', '.join(self.options)}; choose from what was bought "
+            "(the line items) and who sold it",
             "text": "copy the text exactly as printed",
         }[self.kind]
         example = f" (example: {self.example})" if self.example and self.kind != "option" else ""
@@ -225,6 +312,43 @@ def normalize_date(text: str, day_first: bool = True) -> str | None:
     return None
 
 
+_AMOUNT = re.compile(
+    r"[-$€£]?\s?\d{1,3}(?:[ ,.\u00a0\u202f]\d{3})*(?:[.,]\d{2})\s?[$€£]?|\d+[.,]\d{2}"
+)
+_TOTAL_LINE = re.compile(
+    r"\b(grand total|total due|amount due|balance due|total to pay|total|montant (?:total|dû|du|"
+    r"à payer|a payer)|total à payer|net à payer|à payer)\b",
+    re.I,
+)
+_NOT_FINAL = re.compile(
+    r"sub-?total|sous-?total|before tax|avant tax|hors tax|excl|\bHT\b|\b(tax|taxe|tps|tvq|"
+    r"gst|qst|hst|vat|tva|tip|pourboire|discount|rabais|change|monnaie|cash|paid|payé|items?)\b",
+    re.I,
+)
+_TAX_INCLUDED = re.compile(r"\bincl|including|\bTTC\b|taxes? incluses?|with tax", re.I)
+
+
+def final_total(text: str) -> tuple[str | None, set[str]]:
+    """The final amount to pay printed on the document, and the amounts printed on subtotal
+    or tax lines. Totals are what invoices print last and largest on their "Total" lines."""
+    finals, partial = [], set()
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        amounts = [a for a in (normalize_number(m) for m in _AMOUNT.findall(line)) if a]
+        if not amounts:
+            continue
+        total_line = _TOTAL_LINE.search(line) or (i and _TOTAL_LINE.fullmatch(lines[i - 1].strip()))
+        if total_line and _TAX_INCLUDED.search(line):
+            finals.extend(amounts)  # "Total incl. GST 24.00"
+        elif _NOT_FINAL.search(line):
+            partial.update(amounts)
+        elif total_line:
+            finals.extend(amounts)
+    if not finals:
+        return None, partial
+    return max(finals, key=float), partial
+
+
 def normalize_number(text: str) -> str | None:
     """'$1,234.56', '1 234,56 $', '1.234,56 €', '1234.5' -> '1234.56'-style string."""
     s = re.sub(r"[^\d,.\-]", "", text.replace(" ", " ").replace(" ", ""))
@@ -326,6 +450,54 @@ def grounded(spec: FieldSpec, ex: Extracted, text: str) -> bool:
     return re.search(pattern, flat) is not None
 
 
+def invented(ex: Extracted, text: str) -> bool:
+    """A text value whose words are mostly absent from the document: made up, not misread."""
+    if ex.value is None:
+        return False
+    words = [w for w in re.findall(r"[a-z0-9]+", str(ex.value).lower()) if len(w) >= 3]
+    if not words:
+        return False
+    if _squash(ex.value) and _squash(ex.value) in _squash(text):
+        return False  # printed, only spaced differently ("RIDE CO" for "RIDECO")
+    present = set(re.findall(r"[a-z0-9]+", text.lower()))
+    return sum(w in present for w in words) / len(words) < 0.5
+
+
+def _squash(value) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value).lower())
+
+
+def as_printed(value: str, text: str) -> str | None:
+    """The document's own spelling of a value read with different spaces or punctuation."""
+    target = _squash(value)
+    if not target:
+        return None
+    spans = _spans(text)
+    exact = [span for span in spans if _squash(span) == target]
+    if exact:
+        return exact[0]
+    if len(target) < 4:
+        return None
+    # A letter or two misread ("RIDEKO" for "RIDECO"): the one printed span clearly closest.
+    scored = sorted(
+        ((SequenceMatcher(None, target, _squash(span)).ratio(), span) for span in spans),
+        reverse=True,
+    )
+    if scored and scored[0][0] >= 0.8 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        return scored[0][1]
+    return None
+
+
+def _spans(text: str, longest: int = 4) -> list[str]:
+    out = []
+    for line in text.splitlines():
+        words = line.split()
+        for i in range(len(words)):
+            for j in range(i + 1, min(i + longest, len(words)) + 1):
+                out.append(" ".join(words[i:j]))
+    return out
+
+
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-_/.]*[A-Za-z0-9]")
 
 
@@ -406,14 +578,34 @@ class DocumentExtractor:
     its text layer when there is one (digital PDFs), else a second independent reading
     (scans and photos), and flags whatever does not hold up."""
 
-    def __init__(self, client, model: str, double_check_scans: bool | None = None):
+    def __init__(
+        self,
+        client,
+        model: str,
+        double_check_scans: bool | None = None,
+        text_model: str | None = None,
+    ):
+        from mimic.config import get_settings
+
         self.client = client
         self.model = model
+        # Spreadsheets and emails have no picture: the text model reads them better.
+        self.text_model = text_model or get_settings().planner_model or model
         if double_check_scans is None:
-            from mimic.config import get_settings
-
             double_check_scans = get_settings().double_check_scans
         self.double_check_scans = double_check_scans
+
+    def _ask(self, prompt: str, schema: dict, pages: list[bytes]) -> dict:
+        model = self.model if pages else self.text_model
+        try:
+            return self.client.chat_json(model, SYSTEM, prompt, schema, images=pages or None)
+        except httpx.HTTPStatusError as exc:
+            if len(pages) < 2 or exc.response.status_code != 400:
+                raise
+            # Some vision models take one picture per message: show the pages stacked.
+            return self.client.chat_json(
+                self.model, SYSTEM, prompt, schema, images=[stack_pages(pages)]
+            )
 
     def extract(self, path: Path, specs: list[FieldSpec]) -> Extraction:
         t0 = time.perf_counter()
@@ -422,27 +614,27 @@ class DocumentExtractor:
         fields = "\n".join(s.describe() for s in specs)
         prompt = (
             "Extract these fields from the document. Copy values exactly as printed, never "
-            "reformat dates or amounts. If a field is not written on the "
-            "document but can be clearly inferred (for example a category from the line "
-            "items), infer it and lower the confidence. If it is absent, use null.\n"
+            "reformat dates or amounts. Only a field with a list of choices may be inferred "
+            "(for example a category from the line items): then lower the confidence. Any "
+            "other field that is not printed on the document is null: never make one up.\n"
             f"{fields}\n"
             "Give each field a confidence from 0 to 1."
         )
-        answer = self.client.chat_json(self.model, SYSTEM, prompt, schema_for(specs), images=pages)
+        if not pages:  # a spreadsheet or an email body: the model reads the text itself
+            prompt += f"\n\nThe document:\n{(text or '')[:15000]}"
+        answer = self._ask(prompt, schema_for(specs), pages)
         second = None
-        if text is None and self.double_check_scans:
+        if text is None and pages and self.double_check_scans:
             # No text layer to check against: a second look, worded differently and on a
             # slightly different image, must agree with the first.
-            second = self.client.chat_json(
-                self.model,
-                SYSTEM,
-                SECOND_LOOK.format(fields=fields),
-                schema_for(specs),
-                images=_rescaled(pages, 1200),
+            second = self._ask(
+                SECOND_LOOK.format(fields=fields), schema_for(specs), _rescaled(pages, 1200)
             )
         out = {}
         for s in specs:
             got = _parse(answer, s)
+            if s.is_vendor() and got.value:
+                got = Extracted(clean_vendor(str(got.value)), got.confidence, got.raw, got.note)
             if second is not None:
                 other = _parse(second, s)
                 if not agree(s, got, other):
@@ -453,9 +645,15 @@ class DocumentExtractor:
                         f"two readings disagree: {got.value!r} / {other.value!r}",
                     )
             if text is not None and s.kind == "text" and not grounded(s, got, text):
-                fixed = repair_from_text(str(got.value), text)
+                fixed = as_printed(str(got.value), text) or repair_from_text(str(got.value), text)
                 if fixed is not None:
                     got = Extracted(fixed, min(got.confidence, 0.8), got.raw, "fixed from the text")
+            if text is not None and s.is_total():
+                got = _prefer_final_total(got, text)
+            if text is not None and s.kind == "text" and invented(got, text):
+                # Not a misread: words that are nowhere in the document. Leave it empty so
+                # the person types it, rather than sending something made up.
+                got = Extracted(None, 0.0, got.raw, "not on the document")
             if text is not None and not grounded(s, got, text):
                 # Vision read something the document's text does not contain: flag it.
                 got = Extracted(
@@ -466,6 +664,20 @@ class DocumentExtractor:
 
 
 # ---------------------------------------------------------------- evaluation
+
+
+def _prefer_final_total(got: Extracted, text: str) -> Extracted:
+    """The model sometimes copies the subtotal or a tax line; the document says which amount
+    is the final total, so take that one (and say so)."""
+    final, partial = final_total(text)
+    if final is None or (got.value is not None and str(got.value) == final):
+        return got
+    if got.value is None:
+        return Extracted(final, 0.6, got.raw, "total found in the document text")
+    if str(got.value) in partial:
+        return Extracted(final, min(got.confidence, 0.75), got.raw,
+                         f"took the final total, not the subtotal or tax {got.value}")  # fmt: skip
+    return got
 
 
 def _same(a, b) -> bool:
@@ -485,8 +697,16 @@ def evaluate(extractor, specs, folder: Path, mapping: dict[str, str], limit=None
     per_layout: dict[str, list[int]] = {}
     seconds, perfect = [], 0
     flagged_wrong = flagged = wrong = 0
+    failed = []
     for doc in docs:
-        ex = extractor.extract(doc, specs)
+        try:
+            ex = extractor.extract(doc, specs)
+        except Exception as exc:  # noqa: BLE001 - count it as wrong and keep measuring
+            print(f"  ERR {doc.name:<20} could not read: {exc}")
+            failed.append({"document": doc.name, "error": str(exc)[:300]})
+            ex = Extraction(
+                doc.name, {s.parameter: Extracted(None, 0.0, None, "error") for s in specs}, 0.0
+            )
         seconds.append(ex.seconds)
         expected = truth[doc.name]
         all_ok = True
@@ -515,6 +735,7 @@ def evaluate(extractor, specs, folder: Path, mapping: dict[str, str], limit=None
         "errors_flagged_for_review": round(flagged_wrong / wrong, 4) if wrong else None,
         "fields_flagged": flagged,
         "avg_seconds_per_document": round(sum(seconds) / n, 2),
+        "documents_failed": failed,
     }
 
 
@@ -566,10 +787,12 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"Unknown skill '{args.skill}'.")
     options = default_options(skill)
     if any(s.action == "select" and s.parameter not in options for s in skill.steps):
-        try:  # read dropdown choices from the live app (sandbox must be running)
+        try:  # read dropdown choices from the live app (the demo app is started if needed)
             from mimic.run import collect_options
 
-            options = collect_options(skill, skill.start_url or settings.sandbox_url) | options
+            url = skill.start_url or settings.sandbox_url
+            _demo_app_running(url)
+            options = collect_options(skill, url) | options
         except Exception as exc:  # noqa: BLE001
             missing = [s.parameter for s in skill.steps if s.action == "select"]
             print(
@@ -597,6 +820,20 @@ def main(argv: list[str] | None = None) -> None:
     Path("reports/extraction_evaluation.json").write_text(json.dumps(report, indent=2))
     _track_benchmark("demo-documents", {"skill": args.skill, "limit": args.limit}, report,
                      [Path("reports/extraction_evaluation.json")])  # fmt: skip
+
+
+def _demo_app_running(url: str) -> None:
+    """The demo accounting app answers at url: start it in this process if it is ours and off."""
+    from urllib.parse import urlparse
+
+    from mimic.start import _free, _serve
+
+    port = urlparse(url).port
+    if urlparse(url).hostname not in ("localhost", "127.0.0.1") or not port or not _free(port):
+        return  # not the demo app, or something already answers there
+    from mimic.sandbox import app as sandbox_app
+
+    _serve(sandbox_app.app, port)  # returns once it answers
 
 
 def _track_benchmark(name: str, params: dict, report: dict, files: list[Path]) -> None:

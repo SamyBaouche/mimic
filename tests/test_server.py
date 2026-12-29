@@ -244,3 +244,58 @@ def test_a_workflow_request_goes_to_the_workflow_runner(monkeypatch):
     monkeypatch.setattr(server, "workflow_runner", lambda req, ap, emit: calls.append(req.workflow))
     server.default_runner(server.RunRequest(workflow="examples/wf.yml"), None, None)
     assert calls == ["examples/wf.yml"]
+
+
+def test_dropped_invoices_are_saved_for_a_run(tmp_path, monkeypatch):
+    from mimic.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "mimic_home", tmp_path)
+    client = TestClient(create_app(RunManager(EventBus(), runner=fake_runner)))
+    files = [
+        ("files", ("invoice.pdf", b"%PDF-1.4 fake", "application/pdf")),
+        ("files", ("../../photo.jpg", b"\xff\xd8 fake", "image/jpeg")),
+        ("files", ("notes.docx", b"PK", "application/octet-stream")),
+    ]
+    out = client.post("/api/upload", files=files).json()
+    folder = __import__("pathlib").Path(out["path"])
+    assert folder.parent == tmp_path / "inbox"
+    assert sorted(out["saved"]) == ["invoice.pdf", "photo.jpg"]  # no path from the browser
+    assert out["skipped"] == ["notes.docx"]
+    assert (folder / "photo.jpg").read_bytes() == b"\xff\xd8 fake"
+    bad = client.post("/api/upload", files=[("files", ("a.exe", b"MZ", "x"))])
+    assert bad.status_code == 400
+
+
+def test_web_approver_asks_for_a_value_the_document_does_not_have():
+    events = []
+    ap = WebApprover(events.append, poll_s=0.01)
+    ap.aliases = {"totalamount": "total"}
+    out = []
+
+    def go():
+        out.append(ap.review(1, 1, {"total": None}, _render, title="inv-1"))
+
+    t = threading.Thread(target=go)
+    t.start()
+    _wait_for(lambda: events)
+    ap.decide({"action": "approve"})  # approve with an empty value: not accepted
+    _wait_for(lambda: events[-1]["type"] == "needs_value")
+    assert events[-1]["fields"] == ["Total amount"] and not out
+    ap.decide({"action": "edit", "edits": {"Total amount": "12.00"}, "then": "approve"})
+    t.join(2)
+    decision, actions = out[0]
+    assert decision.action == "approve" and actions[0]["value"] == "12.00"
+
+
+def test_approve_all_still_stops_on_an_empty_value():
+    events = []
+    ap = WebApprover(events.append, poll_s=0.01)
+    ap.auto = True
+    out = []
+    t = threading.Thread(target=lambda: out.append(ap.review(2, 3, {"total": None}, _render)))
+    t.start()
+    _wait_for(lambda: events)
+    assert events[-1]["type"] == "review" and not out
+    ap.decide({"action": "skip"})
+    t.join(2)
+    assert out[0][0].action == "skip"

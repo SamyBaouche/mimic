@@ -10,6 +10,7 @@ from mimic import __version__
 HELP = f"""Mimic {__version__}: show a web task once, the agent repeats it.
 
 Get started
+  mimic start                      Everything in one command: checks, models, demo, dashboard
   mimic doctor                     Check browser, local models and storage
   mimic sandbox                    Start the demo accounting app on http://localhost:8001
 
@@ -60,13 +61,26 @@ def _positional(rest: list[str], flag: str) -> list[str]:
     return rest
 
 
+def prepare_sandbox_data(data: Path) -> None:
+    """The demo invoices, PDFs, harder documents and mailbox, written once."""
+    from mimic.sandbox import generate_documents, generate_invoices, generate_mail
+
+    if not (data / "invoices.json").exists():
+        generate_invoices.main(data / "invoices.json")
+    if not (data / "documents" / "truth.json").exists():
+        generate_documents.main(data / "documents")
+    if not (data / "documents-hard" / "truth.json").exists():
+        generate_documents.generate_hard_documents(data / "documents-hard")
+    if not (data / "mail" / "truth.json").exists():
+        generate_mail.main(data / "mail")
+
+
 def cmd_sandbox(rest: list[str]) -> int:
     import argparse
 
     import uvicorn
 
     from mimic.sandbox import app as sandbox_app
-    from mimic.sandbox import generate_documents, generate_invoices, generate_mail
 
     parser = argparse.ArgumentParser(prog="mimic sandbox", description="Demo accounting app")
     parser.add_argument("--port", type=int, default=8001)
@@ -78,12 +92,7 @@ def cmd_sandbox(rest: list[str]) -> int:
     )
     args = parser.parse_args(rest)
 
-    if not (args.data / "invoices.json").exists():
-        generate_invoices.main(args.data / "invoices.json")
-    if not (args.data / "documents" / "truth.json").exists():
-        generate_documents.main(args.data / "documents")
-    if not (args.data / "mail" / "truth.json").exists():
-        generate_mail.main(args.data / "mail")
+    prepare_sandbox_data(args.data)
     sandbox_app.set_mail_dir(args.data / "mail")
     print(f"LedgerLite demo app on http://localhost:{args.port}  (Ctrl+C to stop)")
     print(f"  /?layout=v2 for the redesigned interface, demo data in {args.data}")
@@ -243,6 +252,10 @@ def main(argv: list[str] | None = None) -> int:
     cmd, rest = argv[0], argv[1:]
     sys.argv[0] = f"mimic {cmd}"  # so each --help shows the right command name
 
+    if cmd == "start":
+        from mimic import start
+
+        return start.main(rest)
     if cmd == "doctor":
         from mimic import doctor
 

@@ -292,11 +292,28 @@ The first version of a model goes to production by itself; without MLflow (or wi
 
 ## Quickstart
 
-**You need:** Python 3.11+ and [Ollama](https://ollama.com). No database to install.
+**You need:** Python 3.11+ and [Ollama](https://ollama.com) (the free app that runs the AI models
+on your computer). No database, no account, nothing sent to the cloud.
 
 ```bash
 pip install mimic-agent
 playwright install chromium
+mimic start
+```
+
+`mimic start` checks the computer, downloads the models the first time, starts a demo
+accounting app and opens the dashboard. From there, no more terminal:
+
+1. **Teach a new form**: give the address of your accounting software's "new bill" page; a
+   window opens, you enter one invoice as usual and press Save, then **Finish**. (The demo
+   app's form is already learned, to try Mimic at once.)
+2. **Drop your invoices**: PDFs, scans, phone photos, Excel, CSV, HTML or text.
+3. **Start**: for each invoice, Mimic shows what it read (doubtful values flagged), its cursor
+   fills the form, and it **waits for your OK** before pressing Save.
+
+### For developers
+
+```bash
 mimic doctor --pull   # picks the models for your machine, downloads them, checks everything else
 ```
 
@@ -366,6 +383,7 @@ uv run pytest
 | `--docs FOLDER` | Read the inputs from PDFs / photos instead of a data file |
 | `mimic workflow check` · `run FILE.yml` | Chain skills across apps for every email / row, with conditions |
 | `mimic serve [--port 8765]` | Live dashboard: run a skill or a workflow, approve from the browser |
+| `mimic run SKILL --show --cursor` | Watch a mouse pointer move to each field and fill it in |
 | `mimic read FILE` · `mimic extract eval` | Extract one document · measure extraction accuracy |
 | `mimic extract receipts --n 50` | Benchmark on real scanned receipts (ICDAR 2019 SROIE) |
 | `mimic risk collect` · `train` · `evaluate` | Telemetry, XGBoost, A/B test |
