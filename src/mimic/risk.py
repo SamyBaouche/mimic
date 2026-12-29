@@ -113,7 +113,7 @@ class RiskModel:
         booster = xgb.Booster()
         booster.load_model(str(path))
         meta_path = path.with_suffix(".meta.json")
-        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
         if meta.get("features", FEATURE_NAMES) != FEATURE_NAMES:
             raise ValueError("Model was trained on different features: retrain it.")
         return cls(booster, meta.get("threshold", 0.5))

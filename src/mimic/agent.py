@@ -115,6 +115,7 @@ class ReplayAgent:
         before_submit=None,  # callable(action) -> bool: human confirmation before submitting
         risk_policy: str = "never",  # never | always | predicted
         risk_model=None,  # RiskModel, required for the "predicted" policy
+        cursor: bool | None = None,  # visible moving pointer; None: MIMIC_CURSOR setting
     ):
         if risk_policy == "predicted" and risk_model is None:
             raise ValueError("risk_policy='predicted' needs a trained risk model")
@@ -126,6 +127,13 @@ class ReplayAgent:
         self.healer = healer
         self.skill_name = skill_name
         self.on_step = on_step  # callback(StepResult) for telemetry / live progress
+        if cursor is None:
+            from mimic.config import get_settings
+
+            cursor = get_settings().mimic_cursor
+        from mimic.cursor import Cursor
+
+        self.cursor = Cursor(page) if cursor else None
         self._locator: Locator | None = None
         self._pending_heal = None
         self.graph = self._build()
@@ -235,8 +243,19 @@ class ReplayAgent:
         self._observe_and_mitigate(state, action)
         try:
             kind = action["action"]
+            if self.cursor is not None:
+                self.cursor.point_at(self._locator)
+                if kind != "fill":
+                    self.cursor.click()
             if kind == "fill":
-                self._locator.fill(str(action["value"]), timeout=ACT_TIMEOUT_MS)
+                value = str(action["value"])
+                visible = self.cursor is not None and self.cursor.types_visibly(
+                    action["element"].type, value
+                )
+                if visible:
+                    self.cursor.type_into(self._locator, value, ACT_TIMEOUT_MS)
+                else:
+                    self._locator.fill(value, timeout=ACT_TIMEOUT_MS)
             elif kind == "select":
                 self._locator.select_option(str(action["value"]), timeout=ACT_TIMEOUT_MS)
             elif kind == "check":

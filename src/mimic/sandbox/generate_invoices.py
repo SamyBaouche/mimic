@@ -36,7 +36,7 @@ DEFAULT_PATH = Path("sandbox/data/invoices.json")
 
 def main(out: Path = DEFAULT_PATH) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(generate(), indent=2))
+    out.write_text(json.dumps(generate(), indent=2), encoding="utf-8")
     print(f"Wrote 50 invoices to {out}")
     return out
 

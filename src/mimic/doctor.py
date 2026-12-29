@@ -43,7 +43,8 @@ def check_storage() -> Check:
         return Check("Storage", True, f"{storage.kind}, {storage.location} ({n} skills)")
     except Exception as exc:  # noqa: BLE001
         fix = (
-            "Start Postgres (docker compose up -d), or remove DATABASE_URL to use SQLite"
+            "Start Postgres (docker compose --profile postgres up -d db), "
+            "or remove DATABASE_URL to use SQLite"
             if storage.kind == "postgres"
             else f"Check that {Path(storage.location).parent} is writable"
         )

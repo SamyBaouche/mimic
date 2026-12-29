@@ -1,7 +1,77 @@
-# Postgres + pgvector only.
-# Ollama runs natively on macOS (Docker on Mac has no GPU access, native Ollama uses Metal).
+# Everything in one command, with an NVIDIA GPU (Windows with WSL 2, or Linux):
+#
+#   docker compose up -d          dashboard http://localhost:8765, Grafana http://localhost:3000
+#
+# The first start downloads the models into the "ollama" volume (about 10 GB).
+# No NVIDIA GPU (a Mac, a laptop): delete the "deploy:" block of the ollama service, or run
+# Ollama natively and use: OLLAMA_HOST=http://host.docker.internal:11434 docker compose up -d mimic
+#
+# Postgres + pgvector (optional, SQLite is the default): docker compose --profile postgres up -d db
 services:
+  mimic:
+    build: .
+    image: mimic-agent:latest
+    container_name: mimic
+    environment:
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
+      MIMIC_PROFILE: ${MIMIC_PROFILE:-standard}
+    ports:
+      - "127.0.0.1:8765:8765"  # dashboard, this computer only (it has no sign-in)
+      - "127.0.0.1:8001:8001"  # demo app
+    volumes:
+      - mimic-data:/data       # forms, invoices entered, memory, corrections, checker
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: mimic-ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      retries: 12
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: mimic-prometheus
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: mimic-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"      # local only, like the dashboard
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/mimic.json
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus]
+    restart: unless-stopped
+
   db:
+    profiles: [postgres]
     image: pgvector/pgvector:pg16
     container_name: mimic-db
     environment:
@@ -9,7 +79,7 @@ services:
       POSTGRES_PASSWORD: mimic
       POSTGRES_DB: mimic
     ports:
-      - "15432:5432"
+      - "127.0.0.1:15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,4 +88,7 @@ services:
       retries: 10
 
 volumes:
+  mimic-data:
+  ollama:
+  prometheus:
   pgdata:

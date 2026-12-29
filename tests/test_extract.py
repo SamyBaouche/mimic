@@ -150,8 +150,9 @@ def _receipt(docs):
     return docs / name, truth[name]
 
 
-def test_misread_text_is_flagged_by_the_pdf_text_layer(skill, docs):
-    """Real failure seen with Qwen2.5-VL: 'RIDECO' read as 'RIDEKO' on a receipt font."""
+def test_misread_text_is_fixed_from_the_pdf_text_layer(skill, docs):
+    """Real failure seen with Qwen2.5-VL: 'RIDECO' read as 'RIDEKO' on a receipt font.
+    The text layer has the right spelling, close enough to be the one meant: take it."""
     path, t = _receipt(docs)
     answer = {
         "vendor": {"value": t["vendor"].upper()[:-1] + "X", "confidence": 0.9},  # one bad letter
@@ -161,8 +162,8 @@ def test_misread_text_is_flagged_by_the_pdf_text_layer(skill, docs):
         "category": {"value": t["category"], "confidence": 0.9},
     }
     ex = DocumentExtractor(FakeVLM(answer), "qwen").extract(path, field_specs(skill))
-    assert ex.uncertain() == ["vendor"]
-    assert ex.fields["vendor"].note == "not found in the document text"
+    assert ex.fields["vendor"].value.lower() == t["vendor"].lower()
+    assert ex.fields["vendor"].note == "fixed from the text"
 
 
 def test_wrong_amount_is_flagged_but_right_one_is_not(skill, docs):
@@ -225,6 +226,8 @@ def test_evaluation_reports_accuracy_and_flagged_errors(skill, docs):
     assert report["document_accuracy"] == pytest.approx(5 / 6, abs=1e-3)
     assert report["field_accuracy"]["vendor"] == 1.0
     assert report["errors_flagged_for_review"] == 1.0  # the only error was flagged
+    ci = report["ci95"]["document_accuracy"]
+    assert ci["low"] <= 5 / 6 <= ci["high"] and len(report["per_document"]) == 6
 
 
 # ---------------------------------------------------------------- end to end
@@ -379,3 +382,37 @@ def test_agreeing_readings_are_not_flagged_and_pdfs_are_read_once(tmp_path, docs
         docs / "INV-20260001.pdf", field_specs(skill, {"category": CATEGORIES})
     )
     assert len(pdf.calls) == 1  # a digital PDF is checked against its own text instead
+
+
+@pytest.mark.parametrize(
+    "read, name",
+    [
+        ("99 SPEED MART S/B (519537-X)", "99 SPEED MART S/B"),
+        ("AEON CO. (M) BHD (126926-H)", "AEON CO. (M) BHD"),
+        ("TEO HENG STATIONERY & BOOKS (001451637-M) NO. 53, JALAN", "TEO HENG STATIONERY & BOOKS"),
+        ("POPULAR BOOK CO. (M) SDN BHD (Co. No. 113825-W)", "POPULAR BOOK CO. (M) SDN BHD"),
+        ("LEONG HENG SHELL SERVICE STATION Company No :25662", "LEONG HENG SHELL SERVICE STATION"),
+        (
+            "AIK HUAT HARDWARE ENTERPRISE (SETIA ALAM) SDN BHD",
+            "AIK HUAT HARDWARE ENTERPRISE (SETIA ALAM) SDN BHD",
+        ),
+        ("3M Canada", "3M Canada"),
+    ],
+)
+def test_vendor_stops_at_the_registration_number(read, name):
+    from mimic.extract import clean_vendor
+
+    assert clean_vendor(read) == name
+
+
+def test_a_lone_invoice_word_is_not_part_of_the_number():
+    from mimic.extract import strip_label
+
+    assert strip_label("Invoice INV-20260005", "INV-20260001") == "INV-20260005"
+    assert strip_label("Facture: F-1001", None) == "F-1001"
+    assert strip_label("Invoice Ninja", None) == "Invoice Ninja"  # no digit: not a number
+
+
+def test_text_values_are_capped_in_the_schema():
+    spec = FieldSpec("vendor", "Vendor", "text")
+    assert schema_for([spec])["properties"]["vendor"]["properties"]["value"]["maxLength"] == 120

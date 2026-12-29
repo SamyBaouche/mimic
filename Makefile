@@ -11,10 +11,10 @@ install:
 	uv run playwright install chromium
 
 up:
-	docker compose up -d
+	docker compose --profile postgres up -d db
 
 down:
-	docker compose down
+	docker compose --profile postgres down
 
 db:
 	uv run python -m mimic.db

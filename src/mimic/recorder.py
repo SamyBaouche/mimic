@@ -231,7 +231,7 @@ class Recorder:
 
     def save(self) -> Path:
         path = self.out_dir / "recording.json"
-        path.write_text(self.recording.model_dump_json(indent=2))
+        path.write_text(self.recording.model_dump_json(indent=2), encoding="utf-8")
         return path
 
 

@@ -22,10 +22,13 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 import httpx
 from playwright.sync_api import sync_playwright
 
+from mimic import sessions
 from mimic.agent import ReplayAgent, StepResult
 from mimic.approval import ConsoleApprover, build_aliases, plan_label, plan_rows
 from mimic.config import get_settings
 from mimic.healing import Healer, HealMemory
+from mimic.journal import Journal
+from mimic.ledger import Ledger, invoice_key, key_field
 from mimic.live import Screencast
 from mimic.llm import OllamaClient
 from mimic.mapping import apply_mapping, map_inputs
@@ -170,6 +173,11 @@ def run_batch(
     titles: list[str] | None = None,  # shown in the plan review (e.g. document names)
     flags: list[dict] | None = None,  # per record: parameter -> reason to double-check
     emit=None,  # callable(event dict): live events for the dashboard (see events.py)
+    ledger=None,  # Ledger: invoices already entered, to warn before entering one twice
+    journal: bool = False,  # keep an Excel file and audit lines of what happened to each row
+    memory=None,  # SupplierMemory: learns each entered document (needs documents_dir)
+    documents_dir: Path | None = None,  # where the documents named in `titles` are
+    learner=None,  # learning.Learner: approved values become training rows for the checker
 ) -> dict:
     emit = emit or (lambda event: None)
     settings = get_settings()
@@ -201,6 +209,23 @@ def run_batch(
     grader.reset()
 
     run_id = f"{skill.name}-{layout}-{risk_policy}-{uuid.uuid4().hex[:8]}"
+    jr = Journal(run_id, skill.name) if journal else None
+
+    def remember(i: int, doc: str, inputs: dict, actions=None, edits=()) -> None:
+        if jr is None:
+            return
+        if actions is None:
+            values = {p: v for p, v in inputs.items() if p not in secrets}
+        else:
+            typed = ("fill", "select", "check", "choose")
+            values = {
+                plan_label(a): a["value"]
+                for a in actions
+                if a["action"] in typed and not a.get("secret")
+            }
+        corrected = [plan_label(a) for a in actions or [] if a.get("parameter") in edits]
+        jr.note(i, doc, values, corrected)
+
     logger = StepLogger(run_id, enabled=log_to_db)
     results = []
     t0 = time.monotonic()
@@ -238,7 +263,9 @@ def run_batch(
 
     with sync_playwright() as p:
         browser = launch_browser(p, headless=not show)
-        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        saved = sessions.load(skill.name)  # signed in during the demo: still signed in
+        context = browser.new_context(viewport={"width": 1280, "height": 800}, storage_state=saved)
+        page = context.new_page()
         if show:
             page.set_default_timeout(5000)
         live = Screencast(page, emit).start() if emit_is_live(emit) else None
@@ -268,11 +295,26 @@ def run_batch(
             for p in secrets:  # the app never shows a password back: do not grade it
                 expected.pop(p, None)
             record_flags = flags[i - 1] if flags else {}
+            doc_name = titles[i - 1] if titles else str(i)
+            key = invoice_key(skill.name, inputs) if ledger is not None else None
+            duplicate = ledger.seen(key) if ledger is not None else None
+            if duplicate:
+                record_flags = {**record_flags, key_field(inputs): duplicate}
+            if ledger is not None:
+                ledger.note(key, doc_name)
+            if duplicate and approver is None:
+                remember(i, doc_name, inputs)
+                skipped += 1
+                rows[i] = {"index": i, "status": "skipped", "error": duplicate}
+                print(f"  Task {i:>3}/{len(records)}  ⏭  skipped: {duplicate}")
+                emit({"type": "task_done", "index": i, "status": "skipped", "reason": duplicate})
+                continue
             if approver is not None:
                 title = titles[i - 1] if titles else str(next(iter(record.values()), ""))
                 decision, actions = approver.review(
                     i, len(records), inputs, skill.render, title, record_flags
                 )
+                remember(i, doc_name, inputs, actions, decision.edits)
                 if decision.action == "quit":
                     print("  Stopped by user.")
                     break
@@ -307,6 +349,7 @@ def run_batch(
                     continue
             else:
                 missing = [p for p, v in inputs.items() if v is None]
+                remember(i, doc_name, inputs)
                 if missing:
                     skipped += 1
                     rows[i] = {"index": i, "status": "skipped", "error": f"missing {missing}"}
@@ -362,6 +405,22 @@ def run_batch(
                     }
                 )
                 continue
+            if result.success and ledger is not None:
+                ledger.add(key, doc_name)
+            if result.success and memory is not None and documents_dir is not None:
+                final = {
+                    a["parameter"]: a["value"]
+                    for a in actions
+                    if a.get("parameter") and not a.get("secret") and a["value"] is not None
+                }
+                memory.learn(Path(documents_dir) / doc_name, final)
+            if result.success and learner is not None:
+                final_values = {
+                    a["parameter"]: a["value"]
+                    for a in actions
+                    if a.get("parameter") and not a.get("secret")
+                }
+                learner.record(doc_name, final_values)
             results.append(result)
             expected_records.append(expected)
             executed_index.append(i)
@@ -388,6 +447,8 @@ def run_batch(
         if live is not None:
             page.wait_for_timeout(500)  # let the last submit reach the screen
             live.stop()
+        if saved or jr is not None:
+            sessions.save(context, skill.name)  # keep a refreshed sign-in for next time
         browser.close()
 
     logger.flush()
@@ -411,9 +472,11 @@ def run_batch(
             "ms": r.duration_ms,
         }
 
+    export = jr.finish(rows) if jr is not None else None
     steps = [s for r in results for s in r.steps]
     report = {
         "run_id": run_id,
+        "export": export is not None,
         "skill": skill.name,
         "layout": layout,
         "tasks": len(records),
@@ -440,7 +503,7 @@ def run_batch(
     }
     if out_dir:
         out_dir.mkdir(exist_ok=True)
-        (out_dir / f"{run_id}.json").write_text(json.dumps(report, indent=2))
+        (out_dir / f"{run_id}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     emit({"type": "run_done", "report": {k: v for k, v in report.items() if k != "steps"}})
     return report
 
@@ -468,25 +531,35 @@ def collect_options(skill: Skill, url: str, layout: str = "v1") -> dict[str, lis
     return found
 
 
+def _memory(client):
+    """The supplier memory, unless turned off (MIMIC_MEMORY=false)."""
+    if not get_settings().mimic_memory:
+        return None
+    from mimic.memory import SupplierMemory
+
+    return SupplierMemory(client)
+
+
 def records_from_documents(
     skill: Skill, folder: Path, extractor, options: dict, limit: int | None = None, emit=None
 ):
     """Extract one record per document. Returns records, titles, flags and truth (if any)."""
-    from mimic.extract import LOW_CONFIDENCE, field_specs, list_documents
+    from mimic.extract import field_specs, list_documents
 
     specs = field_specs(skill, options)
     docs = list_documents(folder)[:limit]
     truth_file = folder / "truth.json"
-    truth_map = json.loads(truth_file.read_text()) if truth_file.exists() else {}
+    truth_map = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file.exists() else {}
     records, titles, flags, truth = [], [], [], []
     print(f"Reading {len(docs)} documents with {extractor.model}...")
     for doc in docs:
         ex = extractor.extract(doc, specs)
         record_flags = {}
+        doubtful = set(ex.uncertain())  # the trained checker if there is one, else the rule
         for param, got in ex.fields.items():
             if got.value is None:
                 record_flags[param] = got.note or "not found"
-            elif got.confidence < LOW_CONFIDENCE:
+            elif param in doubtful:
                 record_flags[param] = got.note or f"low confidence {got.confidence:.2f}"
         status = f"{len(record_flags)} field(s) to check" if record_flags else "all fields read"
         print(f"  {doc.name:<24} {ex.seconds:5.1f} s  {status}")
@@ -578,6 +651,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--layout", default="v1", choices=["v1", "v2"])
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--show", action="store_true", help="Show the browser")
+    parser.add_argument(
+        "--cursor", action="store_true", help="Show a mouse pointer moving to each field (slower)"
+    )
     parser.add_argument("--no-heal", action="store_true", help="Disable self-healing (baseline)")
     parser.add_argument("--no-vision", action="store_true", help="Heal without the VLM")
     parser.add_argument("--debug", action="store_true", help="Print healing decisions")
@@ -590,6 +666,8 @@ def main(argv: list[str] | None = None) -> None:
         "--confirm-submit", action="store_true", help="Ask before each submit (use with --show)"
     )
     args = parser.parse_args(argv)
+    if args.cursor:
+        get_settings().mimic_cursor = True
 
     from mimic.store import SkillStore
 
@@ -597,12 +675,14 @@ def main(argv: list[str] | None = None) -> None:
     if skill is None:
         raise SystemExit(f"Unknown skill '{args.skill}'. See your skills with: mimic skills")
     url = args.url or skill.start_url or get_settings().sandbox_url
-    titles = flags = truth = None
+    titles = flags = truth = memory = None
     if args.docs:
         from mimic.extract import DocumentExtractor
 
         options = collect_options(skill, url, args.layout)
-        extractor = DocumentExtractor(OllamaClient(), get_settings().vision_model)
+        if not (Path(args.docs) / "truth.json").exists():  # a benchmark set reads without memory
+            memory = _memory(OllamaClient())
+        extractor = DocumentExtractor(OllamaClient(), get_settings().vision_model, memory=memory)
         records, titles, flags, truth = records_from_documents(
             skill, args.docs, extractor, options, args.limit
         )
@@ -654,6 +734,10 @@ def main(argv: list[str] | None = None) -> None:
             truth=truth,
             titles=titles,
             flags=flags,
+            ledger=Ledger() if args.docs and not truth else None,
+            journal=bool(args.docs),
+            memory=memory,
+            documents_dir=args.docs,
         )
     except MissingSecret as exc:
         raise SystemExit(f"\n{exc}") from None

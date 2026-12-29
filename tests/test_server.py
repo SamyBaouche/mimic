@@ -244,3 +244,103 @@ def test_a_workflow_request_goes_to_the_workflow_runner(monkeypatch):
     monkeypatch.setattr(server, "workflow_runner", lambda req, ap, emit: calls.append(req.workflow))
     server.default_runner(server.RunRequest(workflow="examples/wf.yml"), None, None)
     assert calls == ["examples/wf.yml"]
+
+
+def test_dropped_invoices_are_saved_for_a_run(tmp_path, monkeypatch):
+    from mimic.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "mimic_home", tmp_path)
+    client = TestClient(create_app(RunManager(EventBus(), runner=fake_runner)))
+    files = [
+        ("files", ("invoice.pdf", b"%PDF-1.4 fake", "application/pdf")),
+        ("files", ("../../photo.jpg", b"\xff\xd8 fake", "image/jpeg")),
+        ("files", ("notes.docx", b"PK", "application/octet-stream")),
+    ]
+    out = client.post("/api/upload", files=files).json()
+    folder = __import__("pathlib").Path(out["path"])
+    assert folder.parent == tmp_path / "inbox"
+    assert sorted(out["saved"]) == ["invoice.pdf", "photo.jpg"]  # no path from the browser
+    assert out["skipped"] == ["notes.docx"]
+    assert (folder / "photo.jpg").read_bytes() == b"\xff\xd8 fake"
+    bad = client.post("/api/upload", files=[("files", ("a.exe", b"MZ", "x"))])
+    assert bad.status_code == 400
+
+
+def test_web_approver_asks_for_a_value_the_document_does_not_have():
+    events = []
+    ap = WebApprover(events.append, poll_s=0.01)
+    ap.aliases = {"totalamount": "total"}
+    out = []
+
+    def go():
+        out.append(ap.review(1, 1, {"total": None}, _render, title="inv-1"))
+
+    t = threading.Thread(target=go)
+    t.start()
+    _wait_for(lambda: events)
+    ap.decide({"action": "approve"})  # approve with an empty value: not accepted
+    _wait_for(lambda: events[-1]["type"] == "needs_value")
+    assert events[-1]["fields"] == ["Total amount"] and not out
+    ap.decide({"action": "edit", "edits": {"Total amount": "12.00"}, "then": "approve"})
+    t.join(2)
+    decision, actions = out[0]
+    assert decision.action == "approve" and actions[0]["value"] == "12.00"
+
+
+def test_approve_all_still_stops_on_an_empty_value():
+    events = []
+    ap = WebApprover(events.append, poll_s=0.01)
+    ap.auto = True
+    out = []
+    t = threading.Thread(target=lambda: out.append(ap.review(2, 3, {"total": None}, _render)))
+    t.start()
+    _wait_for(lambda: events)
+    assert events[-1]["type"] == "review" and not out
+    ap.decide({"action": "skip"})
+    t.join(2)
+    assert out[0][0].action == "skip"
+
+
+def test_forms_can_be_renamed_and_deleted():
+    from mimic.skills import Skill
+    from mimic.store import SkillStore
+
+    store = SkillStore()
+    for name in ("bill_form", "bill_form_2"):
+        store.delete(name)
+    store.save(Skill(name="bill_form", description="d", steps=[]), None)
+    client = TestClient(create_app())
+    r = client.post("/api/skills/bill_form/rename", json={"name": "Bill form 2"})
+    assert r.status_code == 200 and r.json()["renamed"] == "bill_form_2"
+    assert store.get("bill_form") is None and store.get("bill_form_2") is not None
+    assert client.delete("/api/skills/bill_form_2").status_code == 200
+    assert store.get("bill_form_2") is None
+    assert client.delete("/api/skills/bill_form_2").status_code == 404
+
+
+def test_send_all_the_rest_skips_later_send_questions():
+    events = []
+    ap = WebApprover(events.append, confirm_submit=True, poll_s=0.01)
+    el = type("E", (), {"label": "", "text": "Save invoice", "name": "", "selector": "#save"})()
+    save = {"action": "click", "element": el}
+    out = []
+    t = threading.Thread(target=lambda: out.append(ap.confirm_submit(save)))
+    t.start()
+    _wait_for(lambda: events and events[-1]["type"] == "confirm_submit")
+    ap.decide({"action": "approve_all"})
+    t.join(2)
+    assert out == [True] and ap.auto
+    n = len(events)
+    assert ap.confirm_submit(save) is True and len(events) == n  # not asked again
+
+
+def test_plain_error_names_ollama():
+    import httpx
+
+    from mimic.server import plain_error
+
+    req = httpx.Request("POST", "http://localhost:11434/api/chat")
+    assert "Ollama is not running" in plain_error(httpx.ConnectError("refused", request=req))
+    other = httpx.ConnectError("refused", request=httpx.Request("GET", "http://localhost:8001/"))
+    assert plain_error(other).startswith("Could not reach http://localhost:8001/")
+    assert plain_error(ValueError("bad")) == "ValueError: bad"

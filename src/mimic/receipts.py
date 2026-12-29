@@ -105,29 +105,44 @@ def judge(field: str, read, truth) -> tuple[bool, bool]:
     return exact, exact or difflib.SequenceMatcher(None, a, b).ratio() >= 0.9
 
 
-def run(extractor, items: list[tuple[Path, dict]], log=print) -> tuple[dict, list[dict]]:
+def run(extractor, items: list[tuple[Path, dict]], log=print,
+        features_to: Path | None = None, memory=None) -> tuple[dict, list[dict]]:  # fmt: skip
+    """Read every receipt and score it. `features_to`: also append labelled rows for the
+    field checker. `memory`: a supplier memory, taught each receipt's answers after reading it
+    (as a person correcting it would), so later receipts of the same shop can use them."""
     fields = list(TRUTH_KEYS)
     exact = {f: 0 for f in fields}
     close = {f: 0 for f in fields}
     wrong = flagged_wrong = flagged_total = docs_ok = 0
     seconds = 0.0
     mistakes = []
+    per_doc, caught, times = [], [], []
     for img, truth in items:
-        ex = extractor.extract(img, SPECS)
+        try:
+            ex = extractor.extract(img, SPECS)
+        except Exception as exc:  # noqa: BLE001 - counted as wrong, the benchmark goes on
+            from mimic.extract import Extracted, Extraction
+
+            log(f"  ERR {img.name:<10} could not read: {exc}")
+            ex = Extraction(img.name, {f: Extracted(None, 0.0, None, "error") for f in fields}, 0.0)
         seconds += ex.seconds
+        times.append(ex.seconds)
         uncertain = set(ex.uncertain())
         flagged_total += len(uncertain)
         all_ok = True
+        wrong_fields = {}
         for f in fields:
             got = ex.fields.get(f)
             value = got.value if got else None
             ok, near = judge(f, value, truth.get(TRUTH_KEYS[f]))
             exact[f] += ok
             close[f] += near
+            wrong_fields[f] = not ok
             if not ok:
                 all_ok = False
                 wrong += 1
                 flagged_wrong += f in uncertain
+                caught.append(f in uncertain)
                 mistakes.append(
                     {
                         "receipt": img.name,
@@ -141,6 +156,13 @@ def run(extractor, items: list[tuple[Path, dict]], log=print) -> tuple[dict, lis
                     }
                 )
         docs_ok += all_ok
+        per_doc.append([img.name, sum(not w for w in wrong_fields.values()), len(fields)])
+        if features_to is not None:
+            from mimic.checker import log_rows
+
+            log_rows(ex, SPECS, wrong_fields, "sroie", extractor.model, features_to)
+        if memory is not None:
+            memory.learn(img, {f: truth.get(TRUTH_KEYS[f]) for f in fields}, ex)
         log(f"  {'ok ' if all_ok else 'ERR'} {img.name:<10} {ex.seconds:5.1f}s  {ex.inputs()}")
     total = max(len(items), 1)
     report = {
@@ -154,8 +176,23 @@ def run(extractor, items: list[tuple[Path, dict]], log=print) -> tuple[dict, lis
         "fields_flagged": flagged_total,
         "share_of_fields_sent_to_review": round(flagged_total / (total * len(fields)), 4),
         "avg_seconds_per_receipt": round(seconds / total, 2),
+        # the median and p95 are not thrown off by one stuck call (a computer gone to sleep)
+        "median_seconds_per_receipt": _quantile(times, 0.5),
+        "p95_seconds_per_receipt": _quantile(times, 0.95),
+        "schema": dict(getattr(extractor, "schema_stats", {})),
     }
+    from mimic.extract import _intervals
+
+    report["ci95"] = _intervals(per_doc, caught)
+    report["per_document"] = per_doc
     return report, mistakes
+
+
+def _quantile(values: list[float], q: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(q * len(ordered)))], 2)
 
 
 def write_mistakes(path: Path, mistakes: list[dict]) -> Path:

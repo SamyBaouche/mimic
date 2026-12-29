@@ -61,6 +61,13 @@ def django_admin(tmp_path_factory):
             break
         except httpx.HTTPError:
             time.sleep(0.1)
+    # Warm up: the first admin pages and their static files are slow on a cold Windows runner,
+    # long enough for the first replayed task to miss an element.
+    for path in ("admin/", "static/admin/css/base.css", "static/admin/js/core.js"):
+        try:
+            httpx.get(base + path, timeout=10, follow_redirects=True)
+        except httpx.HTTPError:
+            pass
     yield base, data
     server.terminate()
 

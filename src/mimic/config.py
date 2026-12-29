@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     database_url: str = ""
     mimic_home: Path = Path.home() / ".mimic"  # env: MIMIC_HOME
     ollama_host: str = "http://localhost:11434"
+    # The dashboard has no sign-in: it listens on this computer only. Docker sets 0.0.0.0
+    # inside the container, and the compose file publishes it on 127.0.0.1 of the host.
+    mimic_bind: str = "127.0.0.1"  # env: MIMIC_BIND
+    # Ollama reads 4096 tokens by default: a two-page invoice in pictures needs more.
+    ollama_num_ctx: int = 8192  # env: OLLAMA_NUM_CTX
     # Local models. auto picks "standard" (7B) or "light" (3B) from this computer's memory;
     # VISION_MODEL / PLANNER_MODEL override one model. See mimic.hardware.
     mimic_profile: str = "auto"  # env: MIMIC_PROFILE = auto | standard | light
@@ -26,6 +31,8 @@ class Settings(BaseSettings):
     embedding_dim: int = 768
     # Published fine-tuned element matcher (downloaded once if you did not train your own).
     matcher_repo: str = "SamyBaouche/mimic-element-matcher"
+    mimic_memory: bool = True  # env: MIMIC_MEMORY=false: no supplier memory (no learning)
+    mimic_cursor: bool = False  # env: MIMIC_CURSOR=true shows a moving mouse pointer
     mimic_tracking: bool = True  # env: MIMIC_TRACKING=off to log nothing in MLflow
     mlflow_tracking_uri: str = ""  # default: sqlite in MIMIC_HOME (see tracking.py)
 

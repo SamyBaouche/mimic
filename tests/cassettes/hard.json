@@ -1,0 +1,968 @@
+{
+ "model": "qwen2.5vl:7b",
+ "dataset": "documents-hard",
+ "double_check_scans": true,
+ "limit": null,
+ "specs": [
+  {
+   "parameter": "vendor",
+   "label": "Vendor",
+   "kind": "text",
+   "example": "Samy",
+   "options": []
+  },
+  {
+   "parameter": "invoice_number",
+   "label": "Invoice number",
+   "kind": "text",
+   "example": "45",
+   "options": []
+  },
+  {
+   "parameter": "invoice_date",
+   "label": "Invoice date",
+   "kind": "date",
+   "example": "2026-11-16",
+   "options": []
+  },
+  {
+   "parameter": "total",
+   "label": "Total amount",
+   "kind": "number",
+   "example": "2000",
+   "options": []
+  },
+  {
+   "parameter": "category",
+   "label": "Category",
+   "kind": "option",
+   "example": "Software",
+   "options": [
+    "Office supplies",
+    "Software",
+    "Travel",
+    "Utilities"
+   ]
+  }
+ ],
+ "mapping": {
+  "vendor": "vendor",
+  "invoice_number": "invoice_number",
+  "total": "total",
+  "category": "category",
+  "invoice_date": "date"
+ },
+ "recorded": {
+  "documents": 30,
+  "document_accuracy": 1.0,
+  "field_accuracy": {
+   "vendor": 1.0,
+   "invoice_number": 1.0,
+   "invoice_date": 1.0,
+   "total": 1.0,
+   "category": 1.0
+  }
+ },
+ "answers": {
+  "INV-20260000.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Air Nordique",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260000",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "July 22, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$3,261.65",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260001.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Staples Business",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260001",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "18 f\u00e9vrier 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "1 841,13 $",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260002.jpg#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Staples Business",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260002",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "April 20, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$206.73",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260002.jpg#2": {
+   "prompt": "a51a31191a945149",
+   "answer": {
+    "vendor": {
+     "value": "Staples Business",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260002",
+     "confidence": 1.0
+    },
+    "invoice_date": {
+     "value": "April 20, 2026",
+     "confidence": 1.0
+    },
+    "total": {
+     "value": "$206.73",
+     "confidence": 1.0
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1.0
+    }
+   }
+  },
+  "INV-20260003.xlsx#1": {
+   "prompt": "cc47d06273f01660",
+   "answer": {
+    "vendor": {
+     "value": "TeleLink",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260003",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "05/02/2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "1218.50",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260004.txt#1": {
+   "prompt": "b147841f9cb663bd",
+   "answer": {
+    "vendor": {
+     "value": "Hydro Services",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260004",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "Oct 17, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$636.53",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260005.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Atlas Analytics",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260005",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "October 26, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$4,739.59",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Software",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260006.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Hydro Services",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260006",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "24 avril 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "251,98 $",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260007.jpg#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "DevTools Ltd.",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260007",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "August 03, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$738.39",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Software",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260007.jpg#2": {
+   "prompt": "a51a31191a945149",
+   "answer": {
+    "vendor": {
+     "value": "DevTools Ltd.",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260007",
+     "confidence": 1.0
+    },
+    "invoice_date": {
+     "value": "August 03, 2026",
+     "confidence": 1.0
+    },
+    "total": {
+     "value": "$738.39",
+     "confidence": 1.0
+    },
+    "category": {
+     "value": "Software",
+     "confidence": 0.95
+    }
+   }
+  },
+  "INV-20260008.xlsx#1": {
+   "prompt": "45b166dd7aae29b0",
+   "answer": {
+    "vendor": {
+     "value": "Staples Business",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260008",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "07/06/2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "2810.08",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 0.8
+    }
+   }
+  },
+  "INV-20260009.txt#1": {
+   "prompt": "cb723d4e89993137",
+   "answer": {
+    "vendor": {
+     "value": "CloudNine SaaS",
+     "confidence": 0.9
+    },
+    "invoice_number": {
+     "value": "INV-20260009",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "Oct 25, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$2,864.60",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Software",
+     "confidence": 0.8
+    }
+   }
+  },
+  "INV-20260010.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "DevTools Ltd.",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260010",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "February 19, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$2,747.77",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Software",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260011.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Staples Business",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260011",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "31 janvier 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "3 102,67 $",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260012.jpg#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "AquaNet",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260012",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "September 30, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$2,149.41",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260012.jpg#2": {
+   "prompt": "a51a31191a945149",
+   "answer": {
+    "vendor": {
+     "value": "AquaNet",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260012",
+     "confidence": 1.0
+    },
+    "invoice_date": {
+     "value": "September 30, 2026",
+     "confidence": 1.0
+    },
+    "total": {
+     "value": "$2,149.41",
+     "confidence": 1.0
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 0.95
+    }
+   }
+  },
+  "INV-20260013.xlsx#1": {
+   "prompt": "a2119ed1b293c07c",
+   "answer": {
+    "vendor": {
+     "value": "Hotel Montclair",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260013",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "27/10/2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "4618.74",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 0.8
+    }
+   }
+  },
+  "INV-20260014.txt#1": {
+   "prompt": "7e7b591dfba48956",
+   "answer": {
+    "vendor": {
+     "value": "Hotel Montclair",
+     "confidence": 0.9
+    },
+    "invoice_number": {
+     "value": "INV-20260014",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "2026-05-08",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$3,976.01",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 0.9
+    }
+   }
+  },
+  "INV-20260015.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "CloudNine SaaS",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260015",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "October 22, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$1,515.24",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Software",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260016.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "TeleLink",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260016",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "18 ao\u00fbt 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "1 453,93 $",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260017.jpg#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Bureau Express",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260017",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "September 20, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$2,102.25",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260017.jpg#2": {
+   "prompt": "a51a31191a945149",
+   "answer": {
+    "vendor": {
+     "value": "Bureau Express",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260017",
+     "confidence": 1.0
+    },
+    "invoice_date": {
+     "value": "September 20, 2026",
+     "confidence": 1.0
+    },
+    "total": {
+     "value": "$2,102.25",
+     "confidence": 1.0
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1.0
+    }
+   }
+  },
+  "INV-20260018.xlsx#1": {
+   "prompt": "0a145b1a36925bca",
+   "answer": {
+    "vendor": {
+     "value": "Air Nordique",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260018",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "08/09/2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "2120.06",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 0.8
+    }
+   }
+  },
+  "INV-20260019.txt#1": {
+   "prompt": "9afda56729b6f4d0",
+   "answer": {
+    "vendor": {
+     "value": "Staples Business billing team",
+     "confidence": 0.9
+    },
+    "invoice_number": {
+     "value": "INV-20260019",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "Oct 21, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$3,949.69",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 0.95
+    }
+   }
+  },
+  "INV-20260020.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Hotel Montclair",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260020",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "June 29, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$2,979.96",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260021.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Hydro Services",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260021",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "17 f\u00e9vrier 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "4 724,51 $",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260022.jpg#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "AquaNet",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260022",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "February 03, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$322.13",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260022.jpg#2": {
+   "prompt": "a51a31191a945149",
+   "answer": {
+    "vendor": {
+     "value": "AquaNet",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260022",
+     "confidence": 1.0
+    },
+    "invoice_date": {
+     "value": "February 03, 2026",
+     "confidence": 1.0
+    },
+    "total": {
+     "value": "$322.13",
+     "confidence": 1.0
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 0.95
+    }
+   }
+  },
+  "INV-20260023.xlsx#1": {
+   "prompt": "d72c4dc72d30cd95",
+   "answer": {
+    "vendor": {
+     "value": "RideCo",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260023",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "23/10/2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "4965.62",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 0.8
+    }
+   }
+  },
+  "INV-20260024.txt#1": {
+   "prompt": "3cdffbaa24098f7e",
+   "answer": {
+    "vendor": {
+     "value": "TeleLink",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260024",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "Jul 17, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$4,437.46",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260025.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Air Nordique",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260025",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "August 25, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$1,790.21",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260026.pdf#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "PaperPro Inc.",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260026",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "31 janvier 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "1 106,67 $",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Office supplies",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260027.jpg#1": {
+   "prompt": "7bb7b2c177cb3596",
+   "answer": {
+    "vendor": {
+     "value": "Air Nordique",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260027",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "May 07, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$2,001.53",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260027.jpg#2": {
+   "prompt": "a51a31191a945149",
+   "answer": {
+    "vendor": {
+     "value": "Air Nordique",
+     "confidence": 0.95
+    },
+    "invoice_number": {
+     "value": "INV-20260027",
+     "confidence": 1.0
+    },
+    "invoice_date": {
+     "value": "May 07, 2026",
+     "confidence": 1.0
+    },
+    "total": {
+     "value": "$2,001.53",
+     "confidence": 1.0
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 1.0
+    }
+   }
+  },
+  "INV-20260028.xlsx#1": {
+   "prompt": "2e0a3670848dab64",
+   "answer": {
+    "vendor": {
+     "value": "Hydro Services",
+     "confidence": 1
+    },
+    "invoice_number": {
+     "value": "INV-20260028",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "27/03/2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "2256.95",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Utilities",
+     "confidence": 1
+    }
+   }
+  },
+  "INV-20260029.txt#1": {
+   "prompt": "ce2e879fb799c6c3",
+   "answer": {
+    "vendor": {
+     "value": "Air Nordique",
+     "confidence": 0.9
+    },
+    "invoice_number": {
+     "value": "INV-20260029",
+     "confidence": 1
+    },
+    "invoice_date": {
+     "value": "Aug 09, 2026",
+     "confidence": 1
+    },
+    "total": {
+     "value": "$4,322.64",
+     "confidence": 1
+    },
+    "category": {
+     "value": "Travel",
+     "confidence": 0.8
+    }
+   }
+  }
+ }
+}

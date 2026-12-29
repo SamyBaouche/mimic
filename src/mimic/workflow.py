@@ -362,7 +362,7 @@ def dropdown_choices(wf: Workflow, skills: dict[str, Skill], log=print) -> dict[
 
 def read_documents(item: Item, wf: Workflow, skills: dict[str, Skill], extractor,
                    choices: dict | None = None) -> None:  # fmt: skip
-    from mimic.extract import LOW_CONFIDENCE, default_options, field_specs
+    from mimic.extract import default_options, field_specs
 
     if item.error is not None:
         return
@@ -375,6 +375,11 @@ def read_documents(item: Item, wf: Workflow, skills: dict[str, Skill], extractor
         except KeyError:
             item.error = f"nothing to read at {source}"
             return
+        if not path.is_file() and source == "email.attachment":
+            body = item.context.get("email", {}).get("body", "")
+            if body.strip():  # no attachment: the invoice is written in the email itself
+                path = Path(tempfile.mkdtemp(prefix="mimic-body-")) / "email-body.txt"
+                path.write_text(body, encoding="utf-8")
         if not path.is_file():
             item.error = f"no file to read ({source})"
             return
@@ -382,10 +387,11 @@ def read_documents(item: Item, wf: Workflow, skills: dict[str, Skill], extractor
         options = (choices or {}).get(step.fields_of) or default_options(skill)
         ex = extractor.extract(path, field_specs(skill, options))
         item.context[step.as_] = {**ex.inputs(), "file": str(path)}
+        doubtful = set(ex.uncertain())
         for name, got in ex.fields.items():
             if got.value is None:
                 item.flags[f"{step.as_}.{name}"] = got.note or "not found"
-            elif got.confidence < LOW_CONFIDENCE:
+            elif name in doubtful:
                 item.flags[f"{step.as_}.{name}"] = got.note or f"confidence {got.confidence:.2f}"
 
 
@@ -644,9 +650,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--limit", type=int, default=None)
     r.add_argument("--yes", action="store_true", help="Do not ask before each email")
     r.add_argument("--show", action="store_true", help="Show the browser")
+    r.add_argument("--cursor", action="store_true", help="Show a mouse pointer moving (slower)")
     r.add_argument("--no-heal", action="store_true")
     r.add_argument("--results", type=Path, default=None)
     args = parser.parse_args(argv)
+    if getattr(args, "cursor", False):
+        from mimic.config import get_settings as _gs
+
+        _gs().mimic_cursor = True
 
     settings = get_settings()
     wf = load_workflow(args.file)
@@ -699,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     out = Path("reports") / f"{report['run_id']}.json"
     out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, default=str))
+    out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     path = write_workflow_results(args.results or out.with_suffix(".csv"), report)
     print(f"Results per item: {path}")
     return 0 if report["done"] == report["processed"] else 1

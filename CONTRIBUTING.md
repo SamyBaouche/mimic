@@ -21,7 +21,7 @@ uv run pytest -q
 
 Tests run on a throwaway SQLite file and never touch your learned skills. Storage tests also
 run on a `mimic_test` Postgres database when `DATABASE_URL=postgresql://...` is set
-(`docker compose up -d`). Tests that need a browser skip themselves cleanly when unavailable.
+(`docker compose --profile postgres up -d db`). Tests that need a browser skip themselves cleanly when unavailable.
 
 ## Before opening a pull request
 

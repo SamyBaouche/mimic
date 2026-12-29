@@ -34,7 +34,7 @@ def load_from_db() -> list[dict]:
 def load_from_reports(folder: Path = Path("reports")) -> list[dict]:
     samples = []
     for path in sorted(folder.glob("*.json")):
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(encoding="utf-8"))
         if report.get("risk_policy", "never") != "never":
             continue
         for step in report.get("steps", []):
@@ -183,7 +183,7 @@ def train(samples: list[dict], out: Path = MODEL_PATH, seed: int = 42) -> dict:
         "top_features_by_gain": {k: round(v, 2) for k, v in importance.items()},
         "trained_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    out.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2))
+    out.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
 
 
@@ -284,7 +284,7 @@ def evaluate(skill_name: str, tasks: int, chaos: float, seed: int) -> dict:
             "avg_task_ms": report["avg_task_ms"],
         }
     Path("reports").mkdir(exist_ok=True)
-    Path("reports/risk_evaluation.json").write_text(json.dumps(rows, indent=2))
+    Path("reports/risk_evaluation.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     from mimic import tracking
 
     tracking.log_run(
