@@ -196,6 +196,7 @@ def default_runner(req: RunRequest, approver, emit) -> None:
         flags=flags,
         emit=emit,
         ledger=Ledger() if req.source == "docs" and not truth else None,
+        journal=True,
     )
 
 
@@ -212,6 +213,41 @@ def create_app(manager: RunManager | None = None) -> FastAPI:
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/exports/{run_id}.xlsx")
+    def export_excel(run_id: str):
+        from mimic.journal import excel_path
+
+        path = excel_path(run_id)
+        if path is None:
+            raise HTTPException(404, "No Excel file for this run")
+        name = f"invoices-{time.strftime('%Y-%m-%d')}.xlsx"
+        return FileResponse(path, filename=name)
+
+    @app.get("/api/exports/{run_id}.eml")
+    def export_email(run_id: str):
+        from fastapi import Response
+
+        from mimic.journal import approval_email
+
+        data = approval_email(run_id)
+        if data is None:
+            raise HTTPException(404, "No Excel file for this run")
+        name = f"invoices-for-approval-{time.strftime('%Y-%m-%d')}.eml"
+        disposition = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return Response(data, media_type="message/rfc822", headers=disposition)
+
+    @app.get("/api/sessions/{name}")
+    def session_status(name: str):
+        from mimic import sessions
+
+        return {"signed_in": sessions.load(name) is not None}
+
+    @app.delete("/api/sessions/{name}")
+    def session_forget(name: str):
+        from mimic import sessions
+
+        return {"forgotten": sessions.forget(name)}
 
     @app.get("/api/skills")
     def skills():

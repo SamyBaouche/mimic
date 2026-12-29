@@ -29,6 +29,20 @@ def _serve(app, port: int) -> None:
         time.sleep(0.05)
 
 
+def install_browser() -> bool:
+    """Playwright's Chromium, installed into this Python environment."""
+    import subprocess
+    import sys
+
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"], check=False
+        )
+        return done.returncode == 0
+    except OSError:
+        return False
+
+
 def prepare(pull: bool = True, log=print) -> bool:
     """True when Mimic can read documents and drive a browser on this computer."""
     from mimic.config import get_settings
@@ -48,6 +62,10 @@ def prepare(pull: bool = True, log=print) -> bool:
         log(f"First start: downloading {', '.join(missing)} (once, a few GB)...")
         pull_models(missing, get_settings().ollama_host)
     browser = check_browser()
+    if not browser.ok:
+        log("Downloading the browser the agent uses (first time only)...")
+        install_browser()
+        browser = check_browser()
     if not browser.ok:
         log(f"No browser for the agent: {browser.detail}. Run: {browser.fix}")
         return False

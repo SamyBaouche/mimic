@@ -97,6 +97,7 @@ class Teacher:
     def _record(self, name: str, url: str, headless: bool):
         from playwright.sync_api import sync_playwright
 
+        from mimic import sessions
         from mimic.config import get_settings
         from mimic.recorder import Recorder, launch_browser
 
@@ -124,6 +125,7 @@ class Teacher:
                 open_pages[-1].wait_for_timeout(300)  # flush the last events
                 recorder.capture_outcome(open_pages[-1])
             self._report_steps(recorder.recording.events, seen)
+            sessions.save(context, name)  # signed in while teaching: stay signed in
             browser.close()
         recorder.save()
         return recorder.recording

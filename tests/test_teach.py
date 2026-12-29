@@ -146,3 +146,19 @@ def test_start_falls_back_to_the_built_in_database(monkeypatch):
     assert start.prepare(log=lines.append) is True
     assert get_settings().database_url == ""
     assert "built-in database" in " ".join(lines)
+
+
+def test_start_downloads_the_browser_the_first_time(monkeypatch):
+    from mimic import doctor, start
+    from mimic.doctor import Check
+
+    checks = iter([Check("Browser", False, "missing", "playwright install chromium"),
+                   Check("Browser", True, "ok")])  # fmt: skip
+    installs = []
+    monkeypatch.setattr(doctor, "check_ollama", lambda: (Check("Ollama", True, "ok"), []))
+    monkeypatch.setattr(doctor, "check_models", lambda have: [])
+    monkeypatch.setattr(doctor, "check_browser", lambda: next(checks))
+    monkeypatch.setattr(doctor, "check_storage", lambda: Check("Storage", True, "ok"))
+    monkeypatch.setattr(start, "install_browser", lambda: installs.append(1) or True)
+    assert start.prepare(log=lambda *_: None) is True
+    assert installs == [1]

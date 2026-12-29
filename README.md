@@ -2,10 +2,10 @@
 
 # Mimic
 
-### Show it once. It does it forever.
+### Any invoice in. Clean books out.
 
-**A local AI agent that learns a repetitive web task from a single demonstration,<br/>
-repairs itself when the interface changes, and asks you before it acts.**
+**A local AI agent that reads your invoices and types them into your accounting software.<br/>
+Show it your form once. It fills every invoice the same way, and asks you before it sends.**
 
 [![PyPI](https://img.shields.io/pypi/v/mimic-agent?color=3776AB&label=PyPI)](https://pypi.org/project/mimic-agent/)
 [![CI](https://github.com/SamyBaouche/mimic/actions/workflows/ci.yml/badge.svg)](https://github.com/SamyBaouche/mimic/actions/workflows/ci.yml)
@@ -18,9 +18,9 @@ repairs itself when the interface changes, and asks you before it acts.**
 [![MLflow](https://img.shields.io/badge/Tracking-MLflow-0194E2?logo=mlflow&logoColor=white)](#experiments-and-model-versions-mlflow)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/SamyBaouche/mimic/blob/main/LICENSE)
 
-<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/demo.gif" alt="Mimic dashboard: supplier emails processed across three apps, each plan approved first" width="820"/>
+<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/demo.gif" alt="Mimic: invoices dropped, read, and typed into the form by the agent's cursor, each one approved" width="820"/>
 
-[Results](#results) · [How it works](#how-it-works) · [Quickstart](#quickstart) · [Roadmap](#roadmap)
+[Install](#quickstart) · [Guide](https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md) · [Results](#results) · [How it works](#how-it-works) · [Roadmap](#roadmap)
 
 </div>
 
@@ -30,14 +30,17 @@ repairs itself when the interface changes, and asks you before it acts.**
 
 <table>
 <tr>
-<td width="25%" align="center"><b>Learns from one demo</b><br/><sub>Do the task once. Mimic records every field, value and click.</sub></td>
-<td width="25%" align="center"><b>Replays at scale</b><br/><sub>Runs the same task on 50, 500, 5 000 records.</sub></td>
-<td width="25%" align="center"><b>Heals itself</b><br/><sub>Button renamed or moved? It finds it again and remembers.</sub></td>
-<td width="25%" align="center"><b>Asks first</b><br/><sub>Shows its plan. Nothing happens without your approval.</sub></td>
+<td width="25%" align="center"><b>Reads any invoice</b><br/><sub>PDF, scan, phone photo, Excel or email, French or English, with GST/QST.</sub></td>
+<td width="25%" align="center"><b>Fills your form</b><br/><sub>Learned from one demo. You watch its cursor type each value.</sub></td>
+<td width="25%" align="center"><b>Asks first</b><br/><sub>You check every value. Duplicates are caught. Nothing is sent without your OK.</sub></td>
+<td width="25%" align="center"><b>Hands it over</b><br/><sub>An Excel file, an approval email ready to send, and an audit log.</sub></td>
 </tr>
 </table>
 
-> **Everything runs on your machine.** Screens and form data never leave it.
+> **Everything runs on your machine.** Invoices, screens and form data never leave it.
+>
+> Under the hood it is a general agent: it learns any repetitive web task from one demonstration
+> and repairs itself when the interface changes. Invoices are where it starts.
 
 ## Results
 
@@ -50,7 +53,8 @@ repairs itself when the interface changes, and asks you before it acts.**
 | After a UI redesign | **0%** | **100%** |
 | Cost of a repair | — | **8.4 s** with vision → **7.7 ms** with the fine-tuned matcher |
 | **Cross-app workflow** (5 supplier emails: invoice PDF → ledger → approval above 2 500 $ → reply), 7B | — | **5/5** emails done in 3 apps, approved from the dashboard |
-| Reading invoice PDFs (50 docs, 3 layouts), 7B models | 76% of fields right | **99.2%** of fields right, **100%** of errors flagged |
+| Reading invoice PDFs (50 docs, 3 layouts), 7B models | 76% of fields right | **100%** of documents fully right (50/50) |
+| **Hard invoices** (two pages, French with TPS/TVQ, sideways phone photos, Excel, email bodies), 30 docs, 7B | — | **100%** of documents fully right (30/30), 7.1 s each |
 | Same with the light 3B models (laptops without a GPU) | 6% of documents right | **98.4%** of fields right, **100%** of errors flagged |
 | **Real scanned receipts** (ICDAR 2019 SROIE, 50 receipts, 7B) | 95.3% of fields right | **97.3%** of fields right (store, date, total) |
 | Flaky pages (cookie banners, slow buttons, errors), 50 tasks | 29 failed actions, 42% of tasks done | **5** failed actions (**−83%**), **90%** of tasks done |
@@ -292,24 +296,34 @@ The first version of a model goes to production by itself; without MLflow (or wi
 
 ## Quickstart
 
-**You need:** Python 3.11+ and [Ollama](https://ollama.com) (the free app that runs the AI models
-on your computer). No database, no account, nothing sent to the cloud.
+**Windows** (PowerShell):
 
-```bash
-pip install mimic-agent
-playwright install chromium
-mimic start
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/SamyBaouche/mimic/main/install.ps1 | iex"
 ```
 
-`mimic start` checks the computer, downloads the models the first time, starts a demo
-accounting app and opens the dashboard. From there, no more terminal:
+**macOS / Linux**:
 
-1. **Teach a new form**: give the address of your accounting software's "new bill" page; a
-   window opens, you enter one invoice as usual and press Save, then **Finish**. (The demo
-   app's form is already learned, to try Mimic at once.)
+```bash
+curl -LsSf https://raw.githubusercontent.com/SamyBaouche/mimic/main/install.sh | sh
+```
+
+The installer sets up uv (with its own Python), Mimic and [Ollama](https://ollama.com) (the free
+app that runs the AI models on your computer), then opens Mimic. No account, no database,
+nothing sent to the cloud. Already have Python? `pip install mimic-agent && mimic start`.
+
+Then, no more terminal ([full guide](https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md)):
+
+1. **Show Mimic your form** (once): press **+**, paste the address of your accounting
+   software's "new bill" page, enter one invoice as usual and press Save, then **Finish**. Mimic
+   stays signed in. (The demo app's form is already learned, to try Mimic at once.)
 2. **Drop your invoices**: PDFs, scans, phone photos, Excel, CSV, HTML or text.
-3. **Start**: for each invoice, Mimic shows what it read (doubtful values flagged), its cursor
-   fills the form, and it **waits for your OK** before pressing Save.
+3. **Check and send**: for each invoice, Mimic shows what it read (doubtful values in orange,
+   duplicates caught), its cursor fills the form, and it **waits for your OK** before Save.
+4. **Hand it over**: **Download Excel** (one row per invoice) or **Email for approval** (a
+   draft with the summary, the total and the Excel attached, ready to send).
+
+Next times: `mimic start`.
 
 ### For developers
 
@@ -437,8 +451,12 @@ A small accounts-payable app used to train and grade the agent.
 - [x] Workflows in the dashboard: start one, approve each email's plan, watch every skill run
 - [x] MLflow: every training and benchmark tracked, models versioned, `production` alias loaded
 - [x] v1.0: one install, every result above measured and reproducible
+- [x] v1.1: one-command installer, new dashboard, teach from the page, stay signed in, visible
+      cursor, duplicate check, Excel + approval email + audit log, hard invoices 30/30
+- [ ] v1.2: learn from your corrections (retrieval of past invoices from the same supplier),
+      a model that predicts which values are wrong, read invoices straight from Gmail / Outlook
+- [ ] Ready-made forms for QuickBooks and Xero
 - [ ] Learn from a screen-recording video
-- [ ] Browser extension to record in one click
 
 ## Limitations
 
@@ -447,7 +465,12 @@ A small accounts-payable app used to train and grade the agent.
   are written in a workflow, in plain words or as a rule; they are not guessed from demos.
 - A field you **leave at its default** during the demo is not learned: change it once if
   other tasks need another value.
-- **Captchas and two-factor codes** are not bypassed, by design: Mimic stops and asks you.
+- **Captchas and two-factor codes** are not bypassed, by design: you sign in once while
+  teaching, and Mimic keeps that session until it expires.
+- **Reading is not perfect**: crumpled or dark photos, handwriting and unusual languages are
+  read less well. Doubtful values are flagged and nothing is sent without your OK.
+- The installer and the dashboard are tested on Windows and Linux; macOS is expected to work
+  (Ollama and Playwright support it) but is less tested.
 - Measured on a sandbox and on a stock Django admin. Every new app will bring new surprises:
   that is exactly where [contributions](https://github.com/SamyBaouche/mimic/blob/main/CONTRIBUTING.md) help most.
 

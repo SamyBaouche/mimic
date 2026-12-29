@@ -22,10 +22,12 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 import httpx
 from playwright.sync_api import sync_playwright
 
+from mimic import sessions
 from mimic.agent import ReplayAgent, StepResult
 from mimic.approval import ConsoleApprover, build_aliases, plan_label, plan_rows
 from mimic.config import get_settings
 from mimic.healing import Healer, HealMemory
+from mimic.journal import Journal
 from mimic.ledger import Ledger, invoice_key, key_field
 from mimic.live import Screencast
 from mimic.llm import OllamaClient
@@ -172,6 +174,7 @@ def run_batch(
     flags: list[dict] | None = None,  # per record: parameter -> reason to double-check
     emit=None,  # callable(event dict): live events for the dashboard (see events.py)
     ledger=None,  # Ledger: invoices already entered, to warn before entering one twice
+    journal: bool = False,  # keep an Excel file and audit lines of what happened to each row
 ) -> dict:
     emit = emit or (lambda event: None)
     settings = get_settings()
@@ -203,6 +206,23 @@ def run_batch(
     grader.reset()
 
     run_id = f"{skill.name}-{layout}-{risk_policy}-{uuid.uuid4().hex[:8]}"
+    jr = Journal(run_id, skill.name) if journal else None
+
+    def remember(i: int, doc: str, inputs: dict, actions=None, edits=()) -> None:
+        if jr is None:
+            return
+        if actions is None:
+            values = {p: v for p, v in inputs.items() if p not in secrets}
+        else:
+            typed = ("fill", "select", "check", "choose")
+            values = {
+                plan_label(a): a["value"]
+                for a in actions
+                if a["action"] in typed and not a.get("secret")
+            }
+        corrected = [plan_label(a) for a in actions or [] if a.get("parameter") in edits]
+        jr.note(i, doc, values, corrected)
+
     logger = StepLogger(run_id, enabled=log_to_db)
     results = []
     t0 = time.monotonic()
@@ -240,7 +260,9 @@ def run_batch(
 
     with sync_playwright() as p:
         browser = launch_browser(p, headless=not show)
-        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        saved = sessions.load(skill.name)  # signed in during the demo: still signed in
+        context = browser.new_context(viewport={"width": 1280, "height": 800}, storage_state=saved)
+        page = context.new_page()
         if show:
             page.set_default_timeout(5000)
         live = Screencast(page, emit).start() if emit_is_live(emit) else None
@@ -278,6 +300,7 @@ def run_batch(
             if ledger is not None:
                 ledger.note(key, doc_name)
             if duplicate and approver is None:
+                remember(i, doc_name, inputs)
                 skipped += 1
                 rows[i] = {"index": i, "status": "skipped", "error": duplicate}
                 print(f"  Task {i:>3}/{len(records)}  ⏭  skipped: {duplicate}")
@@ -288,6 +311,7 @@ def run_batch(
                 decision, actions = approver.review(
                     i, len(records), inputs, skill.render, title, record_flags
                 )
+                remember(i, doc_name, inputs, actions, decision.edits)
                 if decision.action == "quit":
                     print("  Stopped by user.")
                     break
@@ -322,6 +346,7 @@ def run_batch(
                     continue
             else:
                 missing = [p for p, v in inputs.items() if v is None]
+                remember(i, doc_name, inputs)
                 if missing:
                     skipped += 1
                     rows[i] = {"index": i, "status": "skipped", "error": f"missing {missing}"}
@@ -405,6 +430,8 @@ def run_batch(
         if live is not None:
             page.wait_for_timeout(500)  # let the last submit reach the screen
             live.stop()
+        if saved or jr is not None:
+            sessions.save(context, skill.name)  # keep a refreshed sign-in for next time
         browser.close()
 
     logger.flush()
@@ -428,9 +455,11 @@ def run_batch(
             "ms": r.duration_ms,
         }
 
+    export = jr.finish(rows) if jr is not None else None
     steps = [s for r in results for s in r.steps]
     report = {
         "run_id": run_id,
+        "export": export is not None,
         "skill": skill.name,
         "layout": layout,
         "tasks": len(records),
@@ -677,6 +706,7 @@ def main(argv: list[str] | None = None) -> None:
             titles=titles,
             flags=flags,
             ledger=Ledger() if args.docs and not truth else None,
+            journal=bool(args.docs),
         )
     except MissingSecret as exc:
         raise SystemExit(f"\n{exc}") from None
