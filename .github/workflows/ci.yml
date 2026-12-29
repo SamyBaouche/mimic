@@ -9,7 +9,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: uv run ruff check .
@@ -27,7 +27,7 @@ jobs:
             python: "3.11"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
@@ -57,7 +57,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://mimic:mimic@localhost:5432/mimic
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: uv run playwright install --with-deps chromium
@@ -67,7 +67,7 @@ jobs:
     # The image builds, starts Python with every dependency, and serves /metrics.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker compose config -q
       - run: docker build -t mimic-agent:ci .
       - run: docker run --rm mimic-agent:ci mimic --help
