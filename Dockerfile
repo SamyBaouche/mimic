@@ -8,6 +8,10 @@ ENV PYTHONUNBUFFERED=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /uvx /bin/
+# Playwright's own Node.js needs libatomic, which the slim image does not have.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 # Dependencies first: they change less often than the code, so this layer stays cached.

@@ -31,7 +31,7 @@ def _replay(cassette: Path, folder: Path) -> tuple[dict, ReplayClient]:
 
 @pytest.mark.parametrize("cassette", CASSETTES, ids=[c.stem for c in CASSETTES])
 def test_reading_accuracy_never_drops(cassette, tmp_path):
-    data = json.loads(cassette.read_text())
+    data = ReplayClient(cassette).data  # same decoding as the replay (old Windows cassettes too)
     if data.get("dataset") not in GENERATORS:
         pytest.skip(f"{cassette.name}: documents that CI cannot generate")
     report, client = _replay(cassette, tmp_path / "docs")
