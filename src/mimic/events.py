@@ -23,6 +23,12 @@ class EventBus:
     def publish(self, event: dict) -> None:
         """Thread-safe: callable from the agent thread."""
         event = {"ts": round(time.time(), 3), **event}
+        try:
+            from mimic import metrics
+
+            metrics.observe(event)
+        except Exception:  # noqa: BLE001, S110 - metrics never stop a run
+            pass
         with self._lock:
             if event["type"] == "frame":
                 self._last_frame = event  # frames are not replayed, only the latest one

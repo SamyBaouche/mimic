@@ -175,6 +175,9 @@ def run_batch(
     emit=None,  # callable(event dict): live events for the dashboard (see events.py)
     ledger=None,  # Ledger: invoices already entered, to warn before entering one twice
     journal: bool = False,  # keep an Excel file and audit lines of what happened to each row
+    memory=None,  # SupplierMemory: learns each entered document (needs documents_dir)
+    documents_dir: Path | None = None,  # where the documents named in `titles` are
+    learner=None,  # learning.Learner: approved values become training rows for the checker
 ) -> dict:
     emit = emit or (lambda event: None)
     settings = get_settings()
@@ -404,6 +407,20 @@ def run_batch(
                 continue
             if result.success and ledger is not None:
                 ledger.add(key, doc_name)
+            if result.success and memory is not None and documents_dir is not None:
+                final = {
+                    a["parameter"]: a["value"]
+                    for a in actions
+                    if a.get("parameter") and not a.get("secret") and a["value"] is not None
+                }
+                memory.learn(Path(documents_dir) / doc_name, final)
+            if result.success and learner is not None:
+                final_values = {
+                    a["parameter"]: a["value"]
+                    for a in actions
+                    if a.get("parameter") and not a.get("secret")
+                }
+                learner.record(doc_name, final_values)
             results.append(result)
             expected_records.append(expected)
             executed_index.append(i)
@@ -486,7 +503,7 @@ def run_batch(
     }
     if out_dir:
         out_dir.mkdir(exist_ok=True)
-        (out_dir / f"{run_id}.json").write_text(json.dumps(report, indent=2))
+        (out_dir / f"{run_id}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     emit({"type": "run_done", "report": {k: v for k, v in report.items() if k != "steps"}})
     return report
 
@@ -514,25 +531,35 @@ def collect_options(skill: Skill, url: str, layout: str = "v1") -> dict[str, lis
     return found
 
 
+def _memory(client):
+    """The supplier memory, unless turned off (MIMIC_MEMORY=false)."""
+    if not get_settings().mimic_memory:
+        return None
+    from mimic.memory import SupplierMemory
+
+    return SupplierMemory(client)
+
+
 def records_from_documents(
     skill: Skill, folder: Path, extractor, options: dict, limit: int | None = None, emit=None
 ):
     """Extract one record per document. Returns records, titles, flags and truth (if any)."""
-    from mimic.extract import LOW_CONFIDENCE, field_specs, list_documents
+    from mimic.extract import field_specs, list_documents
 
     specs = field_specs(skill, options)
     docs = list_documents(folder)[:limit]
     truth_file = folder / "truth.json"
-    truth_map = json.loads(truth_file.read_text()) if truth_file.exists() else {}
+    truth_map = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file.exists() else {}
     records, titles, flags, truth = [], [], [], []
     print(f"Reading {len(docs)} documents with {extractor.model}...")
     for doc in docs:
         ex = extractor.extract(doc, specs)
         record_flags = {}
+        doubtful = set(ex.uncertain())  # the trained checker if there is one, else the rule
         for param, got in ex.fields.items():
             if got.value is None:
                 record_flags[param] = got.note or "not found"
-            elif got.confidence < LOW_CONFIDENCE:
+            elif param in doubtful:
                 record_flags[param] = got.note or f"low confidence {got.confidence:.2f}"
         status = f"{len(record_flags)} field(s) to check" if record_flags else "all fields read"
         print(f"  {doc.name:<24} {ex.seconds:5.1f} s  {status}")
@@ -648,12 +675,14 @@ def main(argv: list[str] | None = None) -> None:
     if skill is None:
         raise SystemExit(f"Unknown skill '{args.skill}'. See your skills with: mimic skills")
     url = args.url or skill.start_url or get_settings().sandbox_url
-    titles = flags = truth = None
+    titles = flags = truth = memory = None
     if args.docs:
         from mimic.extract import DocumentExtractor
 
         options = collect_options(skill, url, args.layout)
-        extractor = DocumentExtractor(OllamaClient(), get_settings().vision_model)
+        if not (Path(args.docs) / "truth.json").exists():  # a benchmark set reads without memory
+            memory = _memory(OllamaClient())
+        extractor = DocumentExtractor(OllamaClient(), get_settings().vision_model, memory=memory)
         records, titles, flags, truth = records_from_documents(
             skill, args.docs, extractor, options, args.limit
         )
@@ -707,6 +736,8 @@ def main(argv: list[str] | None = None) -> None:
             flags=flags,
             ledger=Ledger() if args.docs and not truth else None,
             journal=bool(args.docs),
+            memory=memory,
+            documents_dir=args.docs,
         )
     except MissingSecret as exc:
         raise SystemExit(f"\n{exc}") from None

@@ -299,3 +299,48 @@ def test_approve_all_still_stops_on_an_empty_value():
     ap.decide({"action": "skip"})
     t.join(2)
     assert out[0][0].action == "skip"
+
+
+def test_forms_can_be_renamed_and_deleted():
+    from mimic.skills import Skill
+    from mimic.store import SkillStore
+
+    store = SkillStore()
+    for name in ("bill_form", "bill_form_2"):
+        store.delete(name)
+    store.save(Skill(name="bill_form", description="d", steps=[]), None)
+    client = TestClient(create_app())
+    r = client.post("/api/skills/bill_form/rename", json={"name": "Bill form 2"})
+    assert r.status_code == 200 and r.json()["renamed"] == "bill_form_2"
+    assert store.get("bill_form") is None and store.get("bill_form_2") is not None
+    assert client.delete("/api/skills/bill_form_2").status_code == 200
+    assert store.get("bill_form_2") is None
+    assert client.delete("/api/skills/bill_form_2").status_code == 404
+
+
+def test_send_all_the_rest_skips_later_send_questions():
+    events = []
+    ap = WebApprover(events.append, confirm_submit=True, poll_s=0.01)
+    el = type("E", (), {"label": "", "text": "Save invoice", "name": "", "selector": "#save"})()
+    save = {"action": "click", "element": el}
+    out = []
+    t = threading.Thread(target=lambda: out.append(ap.confirm_submit(save)))
+    t.start()
+    _wait_for(lambda: events and events[-1]["type"] == "confirm_submit")
+    ap.decide({"action": "approve_all"})
+    t.join(2)
+    assert out == [True] and ap.auto
+    n = len(events)
+    assert ap.confirm_submit(save) is True and len(events) == n  # not asked again
+
+
+def test_plain_error_names_ollama():
+    import httpx
+
+    from mimic.server import plain_error
+
+    req = httpx.Request("POST", "http://localhost:11434/api/chat")
+    assert "Ollama is not running" in plain_error(httpx.ConnectError("refused", request=req))
+    other = httpx.ConnectError("refused", request=httpx.Request("GET", "http://localhost:8001/"))
+    assert plain_error(other).startswith("Could not reach http://localhost:8001/")
+    assert plain_error(ValueError("bad")) == "ValueError: bad"

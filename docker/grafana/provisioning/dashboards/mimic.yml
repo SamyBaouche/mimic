@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: mimic
+    folder: Mimic
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

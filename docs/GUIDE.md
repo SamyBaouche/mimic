@@ -30,7 +30,9 @@ Next times, just type `mimic start`.
 ## 3. Every day
 
 1. Choose your form at the top, if you have more than one.
-2. Drop your invoices in the big box (PDF, scan, phone photo, Excel, or a text email).
+2. Drop your invoices in the big box: PDF, scan, phone photo, Excel, or emails dragged from
+   Outlook. Or click **Get invoices from my email** (Gmail: use an
+   [app password](https://myaccount.google.com/apppasswords), not your usual password).
 3. Click **Start**.
 4. For each invoice, Mimic shows what it read on the right. Fix any value by typing in it. A value in orange is missing or unsure: check it.
 5. Click **Fill the form**: you see the cursor fill it in the app. Then **Send**, or **Don't send**.
@@ -48,7 +50,15 @@ Every decision is also kept in an audit log on your computer (`.mimic/audit.json
 
 - **What it reads well**: digital PDFs, Excel, emails, French and English invoices with GST/QST, multi-page invoices, phone photos taken straight on.
 - **What to check closely**: crumpled or dark photos, handwriting, unusual languages. Mimic marks what it is unsure of, and never sends without your OK.
-- **Sign out**: the settings button (the sliders, top right) has **Sign out of this form**.
+- **Sign out, rename or delete a form**: the settings button (the sliders, top right).
+- **It learns**: every invoice you approve teaches Mimic how that supplier writes its invoices,
+  so the next one from the same supplier is read better.
+- **Each correction counts**: when you fix a value, Mimic learns which readings to doubt. It
+  updates itself in the background and keeps the new version only if it is better.
+- **How it is doing**: the pulse button (top right) shows what you corrected most and whether
+  new invoices look different from what it knows.
+- **Other models**: Settings > Models lists the models installed on your computer. A smaller
+  one is faster on a laptop, a bigger one reads better.
 - **Dark mode**: the sun or moon at the top right.
 
 ## If something does not work

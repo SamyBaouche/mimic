@@ -23,7 +23,10 @@ def _free(port: int) -> bool:
 def _serve(app, port: int) -> None:
     import uvicorn
 
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    from mimic.config import get_settings
+
+    host = get_settings().mimic_bind
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.05)
@@ -74,7 +77,10 @@ def prepare(pull: bool = True, log=print) -> bool:
         # Postgres (DATABASE_URL) is down, usually Docker is closed: keep going on the
         # built-in database rather than showing an empty, broken dashboard.
         log("Postgres is not answering (is Docker running?). Using the built-in database.")
-        log("  Forms saved in Postgres come back once it runs: docker compose up -d")
+        log(
+            "  Forms saved in Postgres come back once it runs: "
+            "docker compose --profile postgres up -d db"
+        )
         get_settings().database_url = ""
         storage = check_storage()
     if not storage.ok:

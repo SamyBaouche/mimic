@@ -18,6 +18,9 @@ def isolated_storage(tmp_path_factory):
     saved = settings.database_url, settings.mimic_home
     settings.mimic_home = tmp_path_factory.mktemp("mimic-home")
     settings.database_url = ""
+    from mimic import checker
+
+    checker._LOADED["checker"] = None  # your trained field checker never changes a test
     yield
     settings.database_url, settings.mimic_home = saved
 

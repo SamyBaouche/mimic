@@ -288,6 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     import importlib
 
     module, to_argv = handlers[cmd]
+    from mimic.ollama_models import apply_saved
+
+    apply_saved()  # the models chosen in the dashboard, for every command
     try:
         result = importlib.import_module(module).main(to_argv(rest))
     except ModuleNotFoundError as exc:

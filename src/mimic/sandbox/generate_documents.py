@@ -151,7 +151,7 @@ def generate_documents(out_dir: Path, n: int = 50, seed: int = 42) -> list[dict]
         name = f"{inv['invoice_number']}.pdf"
         render(inv, layout, out_dir / name, seed=seed + i)
         truth[name] = {**inv, "layout": layout}
-    (out_dir / "truth.json").write_text(json.dumps(truth, indent=2))
+    (out_dir / "truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
     return invoices
 
 
@@ -337,5 +337,5 @@ def generate_hard_documents(out_dir: Path, n: int = 30, seed: int = 7) -> list[d
             else:
                 _render_email_body(inv, path, rng)
             truth[name] = {**inv, "layout": layout}
-    (out_dir / "truth.json").write_text(json.dumps(truth, indent=2))
+    (out_dir / "truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
     return invoices

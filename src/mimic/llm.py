@@ -36,19 +36,36 @@ class OllamaClient:
         user_msg: dict = {"role": "user", "content": user}
         if images:
             user_msg["images"] = [base64.b64encode(img).decode() for img in images]
-        r = httpx.post(
-            f"{self.host}/api/chat",
-            json={
-                "model": model,
-                "stream": False,
-                "format": schema,
-                "options": {"temperature": 0, "num_ctx": get_settings().ollama_num_ctx},
-                "messages": [{"role": "system", "content": system}, user_msg],
-            },
-            timeout=self.timeout,
-        )
-        _check(r)
-        return json.loads(r.json()["message"]["content"])
+        body = {
+            "model": model,
+            "stream": False,
+            "format": schema,
+            # An answer is a few hundred tokens: a cap stops a model that starts repeating itself.
+            "options": {
+                "temperature": 0,
+                "num_ctx": get_settings().ollama_num_ctx,
+                "num_predict": 1024,
+            },  # fmt: skip
+            "messages": [{"role": "system", "content": system}, user_msg],
+        }
+        for attempt in (1, 2):
+            r = httpx.post(f"{self.host}/api/chat", json=body, timeout=self.timeout)
+            if attempt == 1 and r.status_code == 500 and "repeat" in r.text.lower():
+                # Ollama stopped a model that was looping: one more try, nudged away from it.
+                body["options"] = {**body["options"], "temperature": 0.2, "repeat_penalty": 1.15}
+                continue
+            _check(r)
+            content = r.json()["message"]["content"]
+            try:
+                return json.loads(content)
+            except json.JSONDecodeError:
+                if attempt == 2:
+                    raise ValueError(f"The model's answer was cut off: {content[:80]!r}") from None
+                body["options"] = {
+                    **body["options"],
+                    "temperature": 0.2,
+                }  # a slightly different try
+        raise AssertionError("unreachable")
 
     def embed(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         r = httpx.post(

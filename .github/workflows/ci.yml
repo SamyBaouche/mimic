@@ -62,3 +62,18 @@ jobs:
       - run: uv sync --locked
       - run: uv run playwright install --with-deps chromium
       - run: uv run pytest -q -rs tests/test_store.py tests/test_healing.py
+
+  docker:
+    # The image builds, starts Python with every dependency, and serves /metrics.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+      - run: docker build -t mimic-agent:ci .
+      - run: docker run --rm mimic-agent:ci mimic --help
+      - name: Dashboard and metrics answer inside the container
+        run: >-
+          docker run --rm mimic-agent:ci python -c
+          "from fastapi.testclient import TestClient; from mimic.server import create_app;
+          r = TestClient(create_app()).get('/metrics'); assert r.status_code == 200, r.text;
+          print(r.text.splitlines()[0])"

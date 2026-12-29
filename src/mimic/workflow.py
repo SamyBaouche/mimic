@@ -362,7 +362,7 @@ def dropdown_choices(wf: Workflow, skills: dict[str, Skill], log=print) -> dict[
 
 def read_documents(item: Item, wf: Workflow, skills: dict[str, Skill], extractor,
                    choices: dict | None = None) -> None:  # fmt: skip
-    from mimic.extract import LOW_CONFIDENCE, default_options, field_specs
+    from mimic.extract import default_options, field_specs
 
     if item.error is not None:
         return
@@ -387,10 +387,11 @@ def read_documents(item: Item, wf: Workflow, skills: dict[str, Skill], extractor
         options = (choices or {}).get(step.fields_of) or default_options(skill)
         ex = extractor.extract(path, field_specs(skill, options))
         item.context[step.as_] = {**ex.inputs(), "file": str(path)}
+        doubtful = set(ex.uncertain())
         for name, got in ex.fields.items():
             if got.value is None:
                 item.flags[f"{step.as_}.{name}"] = got.note or "not found"
-            elif got.confidence < LOW_CONFIDENCE:
+            elif name in doubtful:
                 item.flags[f"{step.as_}.{name}"] = got.note or f"confidence {got.confidence:.2f}"
 
 
@@ -709,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     out = Path("reports") / f"{report['run_id']}.json"
     out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, default=str))
+    out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     path = write_workflow_results(args.results or out.with_suffix(".csv"), report)
     print(f"Results per item: {path}")
     return 0 if report["done"] == report["processed"] else 1

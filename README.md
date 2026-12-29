@@ -16,6 +16,8 @@ Show it your form once. It fills every invoice the same way, and asks you before
 [![Memory](https://img.shields.io/badge/Memory-SQLite%20%7C%20pgvector-4169E1?logo=postgresql&logoColor=white)](#how-it-works)
 [![XGBoost](https://img.shields.io/badge/ML-XGBoost-EB6E00)](#predicting-failures)
 [![MLflow](https://img.shields.io/badge/Tracking-MLflow-0194E2?logo=mlflow&logoColor=white)](#experiments-and-model-versions-mlflow)
+[![Monitoring](https://img.shields.io/badge/Monitoring-Prometheus%20%7C%20Grafana-E6522C?logo=prometheus&logoColor=white)](#run-it-like-a-service-docker-and-monitoring)
+[![Docker](https://img.shields.io/badge/Docker-compose%20%2B%20GPU-2496ED?logo=docker&logoColor=white)](#run-it-like-a-service-docker-and-monitoring)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/SamyBaouche/mimic/blob/main/LICENSE)
 
 <img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/demo.gif" alt="Mimic: invoices dropped, read, and typed into the form by the agent's cursor, each one approved" width="820"/>
@@ -59,6 +61,88 @@ Show it your form once. It fills every invoice the same way, and asks you before
 | **Real scanned receipts** (ICDAR 2019 SROIE, 50 receipts, 7B) | 95.3% of fields right | **97.3%** of fields right (store, date, total) |
 | Flaky pages (cookie banners, slow buttons, errors), 50 tasks | 29 failed actions, 42% of tasks done | **5** failed actions (**−83%**), **90%** of tasks done |
 | Speed vs. always fixing the page | 3.2 s / task | **1.3 s** / task (**58% faster**), fixing 11% as many steps |
+
+## Learning from use
+
+<sub>Three pieces that make Mimic better the more it is used, each one measured</sub>
+
+| | What it does | Measured |
+|:--|:--|:--|
+| **Field checker** | A small model trained on Mimic's own mistakes predicts which values are wrong, says why, and decides what a person checks, instead of a fixed confidence rule. Scores are calibrated. | 300 real receipts, grouped cross-validation by receipt, same review budget: the old rule caught **34.8%** of the wrong values, XGBoost 43.5%, logistic regression **52.2%** (PR AUC 0.03 → 0.18). Logistic regression is in production (`mimic extract checker`) |
+| **Supplier memory** (RAG) | Every approved invoice is kept with an embedding of its supplier. When the checker doubts a value, the document is read again with that supplier's approved invoices as worked examples. | 300 real receipts read in order, each learned only after it is read: **no measurable gain** (97.44% of fields right with and without memory; 4 values of 900 changed). The errors left on these receipts are not ones a past receipt can fix (`mimic extract receipts --memory`) |
+| **Continuous learning** | Every value a person approves or corrects is a new label. Every 60, a challenger checker is trained and replaces the champion only if it catches more mistakes on the newest corrections. | Champion vs challenger on a held-out set of recent corrections, history on the Model health page |
+| **Model health** | Corrections by field and supplier, mistakes caught in real use, and drift of new documents (PSI). | Live in the dashboard (pulse button) |
+| **Quality gate** | Real model answers are recorded once on a GPU; CI regenerates the documents, replays the answers, and fails the build if reading gets worse. | `tests/test_quality_gate.py` on every push |
+
+Everything is tracked in MLflow; the checker is registered as `mimic-field-checker` and the
+version promoted to `production` is the one Mimic loads.
+
+## How sure the numbers are
+
+<sub>Small benchmarks can flatter a model: every number comes with how much it could move</sub>
+
+- **95% confidence intervals** on every benchmark (bootstrap, resampled by document, since the
+  fields of one document fail together). `mimic extract eval` and `receipts` print
+  `Fields right 97.4% (95% CI ...)` and save the interval with the report.
+- **Model comparisons are paired**: `mimic extract compare` reads the same documents with each
+  model and says whether the difference with the first one is *real* or *could be luck*.
+
+| Same documents, same PC | Hard invoices (30) | Real receipts (50) | Size |
+|:--|--:|--:|--:|
+| **qwen2.5vl:7b** | **100%** of fields (100–100), 7.7 s | **97.3%** (94.7–99.3), 8.7 s | 6.0 GB |
+| qwen2.5vl:3b | 94.7% (87.3–99.3), 6.1 s | 62.0% (49.3–73.3), 7.4 s | 3.2 GB |
+
+  The 3B model is 1.3 s faster per document and **24 points worse, a real difference**. Most of
+  its losses on receipts were answers that never finished (it copied the whole letterhead,
+  address and registration number into "vendor" until the answer was cut off: 16 of 50). Since
+  1.3.0 answers are capped by the schema, registration numbers are cleaned from supplier names,
+  and a looping model gets one more try; the 3B numbers above were measured before those fixes.
+- **Robustness**: `mimic extract robustness` reads the same invoices blurred, tilted, dark,
+  heavily compressed, shrunk and noisy, and reports for each condition the fields read right
+  and, when reading gets worse, whether Mimic still flags its mistakes.
+<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/robustness.svg" alt="Fields read right on degraded invoices: clean 98%, strong blur 79%, every other condition 98 to 100%" width="720"/>
+
+| 20 invoices read as pictures, 7B | Fields right (95% CI) | Documents fully right | Mistakes flagged |
+|:--|--:|--:|--:|
+| Clean | 98.0% (95.0–100) | 90% | 0 of 2 |
+| Tilted 8° | 99.0% (97.0–100) | 95% | 0 of 1 |
+| Dim room (35% brightness) | 98.0% (95.0–100) | 90% | 0 of 2 |
+| Chat-app JPEG (quality 8) | 98.0% (95.0–100) | 90% | 0 of 2 |
+| Thumbnail (30% size) | 100.0% (100–100) | 100% | none to flag |
+| Grainy scan (noise σ 35) | 98.0% (95.0–100) | 90% | 0 of 2 |
+| **Out of focus (blur radius 3)** | **79.0%** (72.0–86.0) | **25%** | **71%** |
+
+Tilt, darkness, compression, size and noise change nothing measurable. **Strong blur is the
+failure mode**: digits are doubled (`INV-202600001`), 2026 becomes 2024, and the `$` is read as an
+8 (`82954.54`), but 71% of those mistakes are sent to a person. The one mistake on clean pages is
+a supplier name read one letter off with full confidence (`RIDEKO` for `RIDECO`): on a PDF the
+text layer catches it, on a picture nothing does yet ([#7](https://github.com/SamyBaouche/mimic/issues/7)).
+
+- **Structured output**: the models answer through a JSON schema (field names, allowed choices,
+  confidence between 0 and 1); every benchmark counts the answers that still broke it.
+
+## Run it like a service: Docker and monitoring
+
+```bash
+docker compose up -d
+```
+
+| Service | Address | What it is |
+|:--|:--|:--|
+| Mimic | http://localhost:8765 | The dashboard, the demo app and a headless browser for the agent |
+| Ollama | port 11434 | The models, on the NVIDIA GPU (Windows with WSL 2, or Linux) |
+| Prometheus | http://localhost:9090 | Scrapes `/metrics` every 15 s |
+| Grafana | http://localhost:3000 | The **Mimic** dashboard, ready on first start |
+
+Everything listens on this computer only (the dashboard has no sign-in by design). The first
+start downloads the models into a volume. Without an NVIDIA GPU, run Ollama natively and point
+Mimic at it: `OLLAMA_HOST=http://host.docker.internal:11434 docker compose up -d mimic`.
+
+The Grafana dashboard shows what a person running Mimic for a team would watch: invoices per
+minute and their outcome, time per invoice (p50 / p95), values corrected by field, the share of
+mistakes the checker flags in real use, drift of new documents (PSI, with the 0.1 / 0.25
+thresholds), self-healed steps by strategy, and the models in use. `/metrics` works without
+Docker too (`mimic start`, then http://localhost:8765/metrics).
 
 ## How it works
 
@@ -333,7 +417,12 @@ mimic doctor --pull   # picks the models for your machine, downloads them, check
 
 Mimic picks its local models from your hardware: **7B models** with a GPU or 16 GB+ of RAM,
 **3B models** ("light") on smaller laptops. Force one with `MIMIC_PROFILE=standard` or
-`MIMIC_PROFILE=light`.
+`MIMIC_PROFILE=light`. To use other Ollama models, pick them in the dashboard
+(Settings > Models), or compare them first on the same benchmark:
+
+```bash
+mimic extract compare --models qwen2.5vl:7b,qwen2.5vl:3b,gemma3:4b
+```
 
 Try it on the demo app (a small accounts-payable tool) in a second terminal:
 
@@ -370,7 +459,7 @@ uv run pytest
 |:--|:--|
 | `mimic-agent[ml]` | XGBoost failure-risk model (`mimic risk ...`, `--risk-policy predicted`). On macOS: `brew install libomp` |
 | `mimic-agent[matcher]` | Fine-tuned Hugging Face element matcher (`mimic matcher train`) |
-| `mimic-agent[postgres]` | Postgres + pgvector storage (`DATABASE_URL=postgresql://...`, `docker compose up -d`) |
+| `mimic-agent[postgres]` | Postgres + pgvector storage (`DATABASE_URL=postgresql://...`, `docker compose --profile postgres up -d db`) |
 | `mimic-agent[all]` | Everything above |
 
 </details>
@@ -400,6 +489,9 @@ uv run pytest
 | `mimic run SKILL --show --cursor` | Watch a mouse pointer move to each field and fill it in |
 | `mimic read FILE` · `mimic extract eval` | Extract one document · measure extraction accuracy |
 | `mimic extract receipts --n 50` | Benchmark on real scanned receipts (ICDAR 2019 SROIE) |
+| `mimic extract compare --models A,B` | Same benchmark on several Ollama models, side by side |
+| `mimic extract checker` | Train the field checker on the labelled rows the benchmarks collected |
+| `mimic extract robustness` | Same invoices blurred, tilted, dark, compressed, shrunk, noisy |
 | `mimic risk collect` · `train` · `evaluate` | Telemetry, XGBoost, A/B test |
 | `mimic matcher train` · `evaluate` · `push` | Fine-tune, measure, publish the Hugging Face element matcher |
 | `mimic models` · `promote KIND N` · `ui` | Tracked versions (MLflow), the one in production, the UI |
@@ -431,9 +523,10 @@ A small accounts-payable app used to train and grade the agent.
 | Models (local) | Ollama · Qwen2.5 · Qwen2.5-VL · nomic-embed-text |
 | Fine-tuning | Hugging Face Transformers · PyTorch · MiniLM cross-encoder |
 | Memory & data | SQLite (default) · PostgreSQL + pgvector |
-| Machine learning | XGBoost · scikit-learn · MLflow (tracking, model registry) |
+| Machine learning | XGBoost · scikit-learn · MLflow (tracking, model registry) · bootstrap CIs |
+| Operations | Docker · Docker Compose (NVIDIA GPU) · Prometheus · Grafana |
 | Dashboard & CLI | FastAPI · WebSocket · Chrome DevTools Protocol screencast · `mimic` CLI |
-| Quality | pytest (233 tests on Linux, Windows, macOS) · Ruff · GitHub Actions |
+| Quality | pytest (327 tests on Linux, Windows, macOS) · Ruff · GitHub Actions · Docker build in CI |
 
 ## Roadmap
 
@@ -453,10 +546,17 @@ A small accounts-payable app used to train and grade the agent.
 - [x] v1.0: one install, every result above measured and reproducible
 - [x] v1.1: one-command installer, new dashboard, teach from the page, stay signed in, visible
       cursor, duplicate check, Excel + approval email + audit log, hard invoices 30/30
-- [ ] v1.2: learn from your corrections (retrieval of past invoices from the same supplier),
-      a model that predicts which values are wrong, read invoices straight from Gmail / Outlook
-- [ ] Ready-made forms for QuickBooks and Xero
-- [ ] Learn from a screen-recording video
+- [x] v1.2: supplier memory (retrieval of past approved invoices), a field checker trained on
+      Mimic's own mistakes, a CI quality gate on recorded model answers, invoices from email,
+      model choice and comparison, continuous learning (champion/challenger), Model health
+- [x] v1.3: confidence intervals and paired model comparisons, robustness benchmark, schema
+      checks, Docker Compose with the GPU, Prometheus metrics and a Grafana dashboard
+- [ ] v1.4: fine-tune the vision model with QLoRA ([#4](https://github.com/SamyBaouche/mimic/issues/4)), retrain on drift ([#5](https://github.com/SamyBaouche/mimic/issues/5)),
+      alerts ([#6](https://github.com/SamyBaouche/mimic/issues/6)), QuickBooks and Xero ([#8](https://github.com/SamyBaouche/mimic/issues/8)), Gmail sign-in ([#9](https://github.com/SamyBaouche/mimic/issues/9))
+- [ ] v2.0: learn from a screen recording ([#10](https://github.com/SamyBaouche/mimic/issues/10)), desktop apps ([#11](https://github.com/SamyBaouche/mimic/issues/11)), teams with
+      sign-in and a Helm chart ([#12](https://github.com/SamyBaouche/mimic/issues/12))
+
+All planned work: [milestones](https://github.com/SamyBaouche/mimic/milestones).
 
 ## Limitations
 

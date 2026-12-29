@@ -202,6 +202,7 @@ class WebApprover(ConsoleApprover):
         self._running = threading.Event()
         self._running.set()
         self.stopped = False
+        self.send_all = False
 
     # --- called by the server (asyncio side) ---
     def decide(self, message: dict) -> None:
@@ -293,10 +294,13 @@ class WebApprover(ConsoleApprover):
         return Decision("approve", edits), actions
 
     def confirm_submit(self, action: dict) -> bool:
-        if not self.confirm_submit_enabled:
+        if not self.confirm_submit_enabled or self.send_all:
             return True
         self.publish({"type": "confirm_submit", "label": plan_label(action)})
-        ok = self._wait().get("action") in ("approve", "yes")
+        answer = self._wait().get("action")
+        if answer == "approve_all":  # "Send all the rest": the person's OK for every send
+            self.send_all = self.auto = True
+        ok = answer in ("approve", "yes", "approve_all")
         if not ok:
             self.stats["declined_submit"] += 1
         return ok

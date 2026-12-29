@@ -127,7 +127,7 @@ it is remembered.
 def push(repo: str, private: bool = False) -> str:
     from huggingface_hub import HfApi
 
-    meta = json.loads((MODEL_DIR / "meta.json").read_text())
+    meta = json.loads((MODEL_DIR / "meta.json").read_text(encoding="utf-8"))
     (MODEL_DIR / "README.md").write_text(model_card(meta, repo), encoding="utf-8")
     api = HfApi()
     api.create_repo(repo, private=private, exist_ok=True)
@@ -155,7 +155,7 @@ class ElementMatcher:
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
         meta_path = Path(path) / "meta.json"
-        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
         model = AutoModelForSequenceClassification.from_pretrained(path)
         tokenizer = AutoTokenizer.from_pretrained(path)
         return cls(model, tokenizer, threshold=meta.get("threshold", 0.5))
@@ -302,7 +302,7 @@ def train(
         out.mkdir(parents=True, exist_ok=True)
         model.save_pretrained(out)
         tokenizer.save_pretrained(out)
-        (out / "meta.json").write_text(json.dumps(meta, indent=2))
+        (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
 
 
@@ -385,7 +385,7 @@ def main(argv: list[str] | None = None) -> None:
         if path is None:
             raise SystemExit("No matcher found. Train one (mimic matcher train) or go online.")
         matcher = ElementMatcher.load(path)
-        meta = json.loads((path / "meta.json").read_text())
+        meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
         meta["results"] = evaluate(matcher, make_examples(500, seed=2, split="test"), {}) | {
             k: v for k, v in meta["results"].items() if k != "fine_tuned"
         }

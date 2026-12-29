@@ -27,7 +27,7 @@ from PIL import Image
 
 from mimic.skills import Skill
 
-IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 TEXT_DOC_TYPES = {".xlsx", ".csv", ".txt", ".html", ".htm"}  # invoices without a picture
 DOC_TYPES = IMAGE_TYPES | {".pdf"} | TEXT_DOC_TYPES
 LOW_CONFIDENCE = 0.6
@@ -61,7 +61,12 @@ def load_pages(path: Path, scale: float = 2.0) -> list[bytes]:
         from PIL import ImageOps
 
         # Phone photos are often stored sideways with an EXIF "rotate me" tag: apply it.
-        return [_png(ImageOps.exif_transpose(Image.open(path)).convert("RGB"))]
+        img = Image.open(path)
+        frames = []  # a scanned TIFF can hold several pages
+        for i in pages_to_read(getattr(img, "n_frames", 1)):
+            img.seek(i)
+            frames.append(_png(ImageOps.exif_transpose(img.copy()).convert("RGB")))
+        return frames
     if suffix in TEXT_DOC_TYPES:
         return []
     raise ValueError(f"Unsupported document type: {path.suffix}")
@@ -75,8 +80,22 @@ _DESK = re.compile(
 )
 
 
+# "99 SPEED MART S/B (519537-X)", "TEO HENG STATIONERY (001451637-M) NO. 53, JALAN...": a company
+# registration number ends the name; what follows it is the address.
+_REGISTRATION = re.compile(
+    r"[\s,]*\(?\s*(?:"  # "Co. No. 113825-W", then "(519537-X)"
+    r"co(?:mpany)?\.?\s*(?:no|reg(?:istration)?)\.?\s*:?\s*[A-Z]?\d{4,}(?:-?\s?[A-Z]\b)?"
+    r"|[A-Z]?\d{5,}-?\s?[A-Z]\b"  # (519537-X)
+    r")\s*\)?",
+    re.I,
+)
+
+
 def clean_vendor(name: str) -> str:
-    return _DESK.sub("", name).strip() or name
+    m = _REGISTRATION.search(name)
+    if m and m.start() >= 3:
+        name = name[: m.start()]
+    return _DESK.sub("", name).strip(" ,-") or name
 
 
 def stack_pages(pages: list[bytes], width: int = 1100) -> bytes:
@@ -225,15 +244,48 @@ def field_specs(skill: Skill, options: dict[str, list[str]] | None = None) -> li
 def schema_for(specs: list[FieldSpec]) -> dict:
     props = {}
     for s in specs:
-        value = {"type": ["string", "null"]}
+        # A cap: small models otherwise copy the whole letterhead into "vendor" until the
+        # answer is cut off (seen with qwen2.5vl:3b on receipts).
+        value = {"type": ["string", "null"], "maxLength": 120}
         if s.kind == "option" and s.options:
             value = {"type": ["string", "null"], "enum": [*s.options, None]}
         props[s.parameter] = {
             "type": "object",
-            "properties": {"value": value, "confidence": {"type": "number"}},
+            "properties": {
+                "value": value,
+                "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            },
             "required": ["value", "confidence"],
+            "additionalProperties": False,
         }
-    return {"type": "object", "properties": props, "required": [s.parameter for s in specs]}
+    return {"type": "object", "properties": props, "required": [s.parameter for s in specs],
+            "additionalProperties": False}  # fmt: skip
+
+
+def schema_problems(answer, schema: dict) -> list[str]:
+    """Where an answer breaks the schema it was asked for (Ollama constrains decoding, but not
+    every model or version honours every keyword). Each problem is repaired by _parse: a missing
+    or invalid value becomes empty and is checked by a person."""
+    if not isinstance(answer, dict):
+        return ["not an object"]
+    out = []
+    props = schema.get("properties") or {}
+    out += [f"missing {k}" for k in schema.get("required", []) if k not in answer]
+    out += [f"extra {k}" for k in answer if props and k not in props]
+    for key, rule in props.items():
+        item = answer.get(key)
+        if key not in answer:
+            continue
+        if not isinstance(item, dict) or "value" not in item:
+            out.append(f"{key}: not {{value, confidence}}")
+            continue
+        enum = rule.get("properties", {}).get("value", {}).get("enum")
+        if enum is not None and item["value"] not in enum:
+            out.append(f"{key}: {item['value']!r} is not one of the choices")
+        conf = item.get("confidence")
+        if not isinstance(conf, int | float) or isinstance(conf, bool) or not 0 <= conf <= 1:
+            out.append(f"{key}: confidence {conf!r}")
+    return out
 
 
 # ---------------------------------------------------------------- normalisation
@@ -395,11 +447,18 @@ _LABEL = re.compile(
 )
 
 
+# "Invoice INV-20260005": the word printed before the number, alone.
+_WORD_LABEL = re.compile(r"^\s*(?:invoice|facture|bill|receipt|re[çc]u)\s*[.:#]?\s+(?=\S*\d)", re.I)
+
+
 def strip_label(raw: str, example: str | None) -> str:
     """Drop a printed label before an identifier, unless the demo value had one too."""
-    if not any(c.isdigit() for c in raw) or (example and _LABEL.match(example)):
+    if not any(c.isdigit() for c in raw):
+        return raw
+    if example and (_LABEL.match(example) or _WORD_LABEL.match(example)):
         return raw
     cleaned = _LABEL.sub("", raw, count=1).strip()
+    cleaned = _WORD_LABEL.sub("", cleaned or raw, count=1).strip()
     return cleaned or raw
 
 
@@ -525,11 +584,17 @@ class Extraction:
     document: str
     fields: dict[str, Extracted]
     seconds: float
+    source: str = "image"  # text-layer (digital PDF) | image (scan, photo) | text (Excel, email)
+    risk: dict[str, float] = field(default_factory=dict)  # chance each value is wrong (checker)
+    threshold: float | None = None  # the checker's: above it, a person checks the value
 
     def inputs(self) -> dict:
         return {k: v.value for k, v in self.fields.items()}
 
     def uncertain(self) -> list[str]:
+        if self.risk and self.threshold is not None:  # the trained checker decides
+            return [k for k, v in self.fields.items()
+                    if v.value is None or self.risk.get(k, 0.0) >= self.threshold]  # fmt: skip
         return [
             k for k, v in self.fields.items() if v.value is None or v.confidence < LOW_CONFIDENCE
         ]
@@ -584,18 +649,36 @@ class DocumentExtractor:
         model: str,
         double_check_scans: bool | None = None,
         text_model: str | None = None,
+        checker=None,
+        memory=None,
     ):
         from mimic.config import get_settings
 
         self.client = client
         self.model = model
+        self.checker = checker  # None: the trained one in production, if any
+        self.memory = memory  # SupplierMemory: past approved invoices as examples
+        self.history: dict = {}  # document name -> (Extraction, specs), for learning.Learner
         # Spreadsheets and emails have no picture: the text model reads them better.
         self.text_model = text_model or get_settings().planner_model or model
         if double_check_scans is None:
             double_check_scans = get_settings().double_check_scans
         self.double_check_scans = double_check_scans
+        self.schema_stats = {"answers": 0, "broke_schema": 0}
 
     def _ask(self, prompt: str, schema: dict, pages: list[bytes]) -> dict:
+        answer = self._ask_model(prompt, schema, pages)
+        problems = schema_problems(answer, schema)
+        stats = self.schema_stats
+        stats["answers"] += 1
+        stats["broke_schema"] += bool(problems)
+        if problems:
+            stats.setdefault("examples", [])
+            if len(stats["examples"]) < 5:
+                stats["examples"].append("; ".join(problems)[:200])
+        return answer if isinstance(answer, dict) else {}
+
+    def _ask_model(self, prompt: str, schema: dict, pages: list[bytes]):
         model = self.model if pages else self.text_model
         try:
             return self.client.chat_json(model, SYSTEM, prompt, schema, images=pages or None)
@@ -611,6 +694,47 @@ class DocumentExtractor:
         t0 = time.perf_counter()
         pages = load_pages(path)
         text = load_text(path)
+        source = "text-layer" if pages and text is not None else ("text" if not pages else "image")
+        ex = Extraction(path.name, self._read(specs, pages, text), 0.0, source)
+        self._check(ex, specs)
+        doubtful = set(ex.uncertain())
+        if self.memory is not None and doubtful:
+            # Only what the checker doubts is read again: a confident reading is kept as is.
+            out = self._with_memory(dict(ex.fields), doubtful, specs, pages, text)
+            ex = Extraction(path.name, out, 0.0, source)
+            self._check(ex, specs)
+        ex.seconds = time.perf_counter() - t0
+        self.history[path.name] = (ex, specs)  # what was read, to learn from the corrections
+        if len(self.history) > 1000:
+            self.history.pop(next(iter(self.history)))
+        return ex
+
+    def _with_memory(self, out: dict, doubtful: set, specs, pages, text) -> dict:
+        """Read the doubtful values again, with the supplier's past approved invoices as
+        worked examples. A failed second reading keeps the first."""
+        vendor_spec = next((s for s in specs if s.is_vendor()), None)
+        vendor = out[vendor_spec.parameter].value if vendor_spec else None
+        examples = self.memory.recall(vendor, text)
+        if not examples:
+            return out
+        try:
+            again = self._read(specs, pages, text, extra=self.memory.prompt(examples))
+        except Exception:  # noqa: BLE001 - the first reading still stands
+            return out
+        for name in doubtful:
+            if name in again and again[name].value is not None:
+                self.memory.changed += again[name].value != out[name].value
+                out[name] = again[name]
+        if vendor_spec is not None and vendor_spec.parameter in doubtful:
+            got = out[vendor_spec.parameter]
+            approved = self.memory.approved_name(got.value, examples)
+            if approved is not None:
+                out[vendor_spec.parameter] = Extracted(
+                    approved, min(got.confidence, 0.8), got.raw, "spelled as approved before"
+                )
+        return out
+
+    def _read(self, specs: list[FieldSpec], pages, text, extra: str = "") -> dict:
         fields = "\n".join(s.describe() for s in specs)
         prompt = (
             "Extract these fields from the document. Copy values exactly as printed, never "
@@ -620,6 +744,7 @@ class DocumentExtractor:
             f"{fields}\n"
             "Give each field a confidence from 0 to 1."
         )
+        prompt += extra
         if not pages:  # a spreadsheet or an email body: the model reads the text itself
             prompt += f"\n\nThe document:\n{(text or '')[:15000]}"
         answer = self._ask(prompt, schema_for(specs), pages)
@@ -660,7 +785,28 @@ class DocumentExtractor:
                     got.value, min(got.confidence, 0.3), got.raw, "not found in the document text"
                 )
             out[s.parameter] = got
-        return Extraction(path.name, out, time.perf_counter() - t0)
+        return out
+
+    def _check(self, ex: Extraction, specs: list[FieldSpec]) -> None:
+        """Ask the trained checker which values are probably wrong (rule if never trained)."""
+        from mimic.checker import default_checker, features
+
+        if self.checker is False:  # turned off (replays, comparisons)
+            return
+        checker = self.checker if self.checker is not None else default_checker()
+        if checker is None:
+            return
+        known = [s for s in specs if s.parameter in ex.fields]
+        rows = [features(s, ex.fields[s.parameter], ex.source) for s in known]
+        ex.risk = dict(zip([s.parameter for s in known], checker.scores(rows), strict=True))
+        ex.threshold = checker.threshold
+        for spec, row in zip(known, rows, strict=True):
+            name, p = spec.parameter, ex.risk[spec.parameter]
+            got = ex.fields[name]
+            if p >= checker.threshold and got.value is not None and not got.note:
+                why = "; ".join(checker.reasons(row)) or "the checker doubts it"
+                note = f"may be wrong ({p:.0%}): {why}"
+                ex.fields[name] = Extracted(got.value, got.confidence, got.raw, note)
 
 
 # ---------------------------------------------------------------- evaluation
@@ -689,19 +835,26 @@ def _same(a, b) -> bool:
         return " ".join(str(a).lower().split()) == " ".join(str(b).lower().split())
 
 
-def evaluate(extractor, specs, folder: Path, mapping: dict[str, str], limit=None) -> dict:
+def evaluate(extractor, specs, folder: Path, mapping: dict[str, str], limit=None,
+             features_to: Path | None = None) -> dict:  # fmt: skip
     """Field-level accuracy against truth.json. mapping: skill parameter -> truth field."""
-    truth = json.loads((folder / "truth.json").read_text())
+    truth = json.loads((folder / "truth.json").read_text(encoding="utf-8"))
     docs = [d for d in list_documents(folder) if d.name in truth][:limit]
     per_field = {s.parameter: [0, 0] for s in specs}
     per_layout: dict[str, list[int]] = {}
     seconds, perfect = [], 0
     flagged_wrong = flagged = wrong = 0
     failed = []
+    per_doc, caught = [], []  # [name, fields right, fields], and for each wrong field: flagged?
     for doc in docs:
+        failed_now = False
+        begin = getattr(getattr(extractor, "client", None), "begin", None)
+        if begin is not None:  # recording or replaying: answers are kept per document
+            begin(doc.name)
         try:
             ex = extractor.extract(doc, specs)
         except Exception as exc:  # noqa: BLE001 - count it as wrong and keep measuring
+            failed_now = True
             print(f"  ERR {doc.name:<20} could not read: {exc}")
             failed.append({"document": doc.name, "error": str(exc)[:300]})
             ex = Extraction(
@@ -710,16 +863,26 @@ def evaluate(extractor, specs, folder: Path, mapping: dict[str, str], limit=None
         seconds.append(ex.seconds)
         expected = truth[doc.name]
         all_ok = True
+        wrong_by_field = {}
+        doubtful = set(ex.uncertain())
         for param, got in ex.fields.items():
             ok = _same(got.value, expected[mapping[param]])
+            wrong_by_field[param] = not ok
             per_field[param][0] += ok
             per_field[param][1] += 1
-            low = got.value is None or got.confidence < LOW_CONFIDENCE
+            low = got.value is None or param in doubtful
             flagged += low
             wrong += not ok
             flagged_wrong += (not ok) and low
+            if not ok:
+                caught.append(low)
             all_ok &= ok
         perfect += all_ok
+        per_doc.append([doc.name, sum(not w for w in wrong_by_field.values()), len(wrong_by_field)])
+        if features_to and not failed_now:
+            from mimic.checker import log_rows
+
+            log_rows(ex, specs, wrong_by_field, f"demo:{folder.name}", extractor.model, features_to)
         layout = expected.get("layout", "?")
         per_layout.setdefault(layout, [0, 0])
         per_layout[layout][0] += all_ok
@@ -730,12 +893,52 @@ def evaluate(extractor, specs, folder: Path, mapping: dict[str, str], limit=None
     return {
         "documents": len(docs),
         "document_accuracy": round(perfect / n, 4),
+        "field_accuracy_all": round(
+            sum(r for _, r, _ in per_doc) / max(sum(t for *_, t in per_doc), 1), 4
+        ),
         "field_accuracy": {k: round(a / max(b, 1), 4) for k, (a, b) in per_field.items()},
+        "ci95": _intervals(per_doc, caught),
+        "schema": dict(getattr(extractor, "schema_stats", {})),
+        "per_document": per_doc,
         "by_layout": {k: round(a / max(b, 1), 4) for k, (a, b) in per_layout.items()},
         "errors_flagged_for_review": round(flagged_wrong / wrong, 4) if wrong else None,
         "fields_flagged": flagged,
         "avg_seconds_per_document": round(sum(seconds) / n, 2),
+        "median_seconds_per_document": _median(seconds),
         "documents_failed": failed,
+    }
+
+
+def _median(values: list[float]) -> float | None:
+    from mimic.receipts import _quantile
+
+    return _quantile(values, 0.5)
+
+
+def _show(report: dict) -> None:
+    """The report without the per-document list, then the headline numbers with their 95% CI."""
+    from mimic.stats import fmt
+
+    print(json.dumps({k: v for k, v in report.items() if k != "per_document"}, indent=2))
+    ci = report.get("ci95") or {}
+    heads = (("field_accuracy_all", "Fields right"), ("document_accuracy", "Documents fully right"),
+             ("errors_flagged_for_review", "Errors flagged"))  # fmt: skip
+    for key, label in heads:
+        if report.get(key) is not None:
+            print(f"{label:<22} {fmt(report[key], ci.get(key))}")
+    sc = report.get("schema") or {}
+    if sc.get("answers"):
+        print(f"{'Answers off-schema':<22} {sc['broke_schema']} of {sc['answers']}")
+
+
+def _intervals(per_doc: list[list], caught: list[bool]) -> dict:
+    """95% bootstrap intervals, resampled by document (see mimic.stats)."""
+    from mimic.stats import ratio_ci, share_ci
+
+    return {
+        "field_accuracy_all": ratio_ci([r for _, r, _ in per_doc], [t for *_, t in per_doc]),
+        "document_accuracy": share_ci([r == t for _, r, t in per_doc]),
+        "errors_flagged_for_review": share_ci(caught),
     }
 
 
@@ -751,15 +954,57 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--skill", default="enter_invoice")
     e.add_argument("--docs", type=Path, default=Path("sandbox/data/documents"))
     e.add_argument("--limit", type=int, default=None)
+    e.add_argument(
+        "--record",
+        type=Path,
+        default=None,
+        help="Save the model's answers to replay them in CI (quality gate)",
+    )
     r = sub.add_parser("read", help="Extract one document and print the values")
     r.add_argument("document", type=Path)
     r.add_argument("--skill", default="enter_invoice")
     rc = sub.add_parser("receipts", help="Benchmark on real scanned receipts (ICDAR 2019 SROIE)")
     rc.add_argument("--n", type=int, default=50, help="How many receipts (out of 626)")
     rc.add_argument("--cache", type=Path, default=None, help="Where to keep the downloads")
+    rc.add_argument(
+        "--memory",
+        action="store_true",
+        help="Measure the supplier memory: each receipt is learned after it is read",
+    )
+    sub.add_parser("checker", help="Train the model that predicts which values are wrong")
+    cp = sub.add_parser("compare", help="Compare vision models on the same documents")
+    cp.add_argument("--models", required=True, help="Ollama models, comma-separated")
+    cp.add_argument("--skill", default="enter_invoice")
+    cp.add_argument("--docs", type=Path, default=Path("sandbox/data/documents-hard"))
+    cp.add_argument("--receipts", type=int, default=0, help="Also read N real scanned receipts")
+    rb = sub.add_parser("robustness", help="Read the same documents blurred, tilted, dark, ...")
+    rb.add_argument("--skill", default="enter_invoice")
+    rb.add_argument("--docs", type=Path, default=Path("sandbox/data/documents"))
+    rb.add_argument("--n", type=int, default=20, help="Documents per condition")
+    rb.add_argument("--receipts", type=int, default=0, help="Use N real receipts instead")
+    rb.add_argument("--levels", default="mild,strong", help="mild, strong or both")
     args = parser.parse_args(argv)
 
     settings = get_settings()
+    from mimic.checker import DATA_PATH
+
+    if args.cmd == "checker":
+        from mimic import checker
+
+        checker.main()
+        return
+    if args.cmd == "robustness" and args.receipts:
+        from mimic import receipts, robustness
+
+        items = receipts.fetch_sroie(settings.mimic_home / "datasets" / "sroie", args.receipts)
+        extractor = DocumentExtractor(OllamaClient(), settings.vision_model)
+        levels = tuple(x.strip() for x in args.levels.split(",") if x.strip())
+        out = settings.mimic_home / "robustness" / "receipts"
+        rows = robustness.run_receipts(extractor, items, out, levels)
+        paths = robustness.save(rows, "receipts", settings.vision_model)
+        _track_benchmark("robustness-receipts", {"receipts": args.receipts},
+                         {r["condition"]: r for r in rows}, paths)  # fmt: skip
+        return
     if args.cmd == "receipts":
         from mimic import receipts
 
@@ -770,13 +1015,21 @@ def main(argv: list[str] | None = None) -> None:
         except (OSError, subprocess.CalledProcessError) as exc:
             raise SystemExit(f"Could not download the receipts (git needed): {exc}") from None
         print(f"Reading {len(items)} receipts with {settings.vision_model}...")
-        report, mistakes = receipts.run(
-            DocumentExtractor(OllamaClient(), settings.vision_model), items
-        )
+        memory = None
+        if args.memory:
+            from mimic.memory import SupplierMemory
+
+            memory = SupplierMemory.fresh(OllamaClient())  # starts empty: only earlier receipts
+        extractor = DocumentExtractor(OllamaClient(), settings.vision_model, memory=memory)
+        report, mistakes = receipts.run(extractor, items, features_to=DATA_PATH, memory=memory)
+        if memory is not None:
+            report["memory"] = memory.stats()
         report["model"] = settings.vision_model
-        print(json.dumps(report, indent=2))
+        _show(report)
         Path("reports").mkdir(exist_ok=True)
-        Path("reports/receipts_benchmark.json").write_text(json.dumps(report, indent=2))
+        Path("reports/receipts_benchmark.json").write_text(
+            json.dumps(report, indent=2), encoding="utf-8"
+        )
         out = receipts.write_mistakes(Path("reports/receipts_mistakes.csv"), mistakes)
         print(f"Every mistake, for analysis: {out}")
         _track_benchmark("sroie-receipts", {"receipts": args.n}, report,
@@ -801,6 +1054,24 @@ def main(argv: list[str] | None = None) -> None:
                 f"choices, these fields cannot be measured fairly."
             )
     specs = field_specs(skill, options)
+    if args.cmd == "compare":
+        compare_models(args, specs, skill)
+        return
+    if args.cmd == "robustness":
+        from mimic import robustness
+
+        truth = json.loads((args.docs / "truth.json").read_text(encoding="utf-8"))
+        mapping = map_inputs(
+            skill.parameters, [k for k in next(iter(truth.values())) if k != "layout"]
+        )
+        extractor = DocumentExtractor(OllamaClient(), settings.vision_model)
+        levels = tuple(x.strip() for x in args.levels.split(",") if x.strip())
+        out = settings.mimic_home / "robustness" / "documents"
+        rows = robustness.run_docs(extractor, specs, args.docs, mapping, args.n, out, levels)
+        paths = robustness.save(rows, "invoices", settings.vision_model)
+        _track_benchmark("robustness", {"docs": str(args.docs), "n": args.n},
+                         {r["condition"]: r for r in rows}, paths)  # fmt: skip
+        return
     extractor = DocumentExtractor(OllamaClient(), settings.vision_model)
 
     if args.cmd == "read":
@@ -811,15 +1082,96 @@ def main(argv: list[str] | None = None) -> None:
         print(f"{ex.seconds:.1f} s")
         return
 
-    truth = json.loads((args.docs / "truth.json").read_text())
+    truth = json.loads((args.docs / "truth.json").read_text(encoding="utf-8"))
     fields = [k for k in next(iter(truth.values())) if k != "layout"]
     mapping = map_inputs(skill.parameters, fields)
-    report = evaluate(extractor, specs, args.docs, mapping, args.limit)
-    print(json.dumps(report, indent=2))
+    if args.record:
+        from mimic.cassette import RecordingClient
+
+        extractor.client = RecordingClient(extractor.client)
+    report = evaluate(extractor, specs, args.docs, mapping, args.limit, features_to=DATA_PATH)
+    if args.record:
+        out = extractor.client.save(args.record, specs, mapping, report, settings.vision_model,
+                                    dataset=Path(args.docs).name,
+                                    double_check_scans=extractor.double_check_scans,
+                                    limit=args.limit)  # fmt: skip
+        print(
+            f"Recorded {len(extractor.client.answers)} answers in {out}: commit it, CI replays it."
+        )
+    _show(report)
     Path("reports").mkdir(exist_ok=True)
-    Path("reports/extraction_evaluation.json").write_text(json.dumps(report, indent=2))
+    Path("reports/extraction_evaluation.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
     _track_benchmark("demo-documents", {"skill": args.skill, "limit": args.limit}, report,
                      [Path("reports/extraction_evaluation.json")])  # fmt: skip
+
+
+def compare_models(args, specs, skill) -> list[dict]:
+    """The same documents read by each vision model: accuracy, speed, size, side by side."""
+    from mimic.checker import DATA_PATH
+    from mimic.config import get_settings
+    from mimic.llm import OllamaClient
+    from mimic.mapping import map_inputs
+    from mimic.ollama_models import installed
+
+    settings = get_settings()
+    have = {m["name"]: m for m in installed()}
+    names = [n.strip() for n in args.models.split(",") if n.strip()]
+    missing = [n for n in names if n not in have]
+    if missing:
+        raise SystemExit("Not installed: " + ", ".join(missing) + ". Install with: "
+                         + " && ".join(f"ollama pull {n}" for n in missing))  # fmt: skip
+    truth = json.loads((args.docs / "truth.json").read_text(encoding="utf-8"))
+    mapping = map_inputs(skill.parameters, [k for k in next(iter(truth.values())) if k != "layout"])
+    items = []
+    if args.receipts:
+        from mimic import receipts
+
+        items = receipts.fetch_sroie(settings.mimic_home / "datasets" / "sroie", args.receipts)
+    from mimic.stats import fmt, paired_difference
+
+    before = settings.vision_model
+    rows, scores = [], []
+    try:
+        for name in names:
+            settings.vision_model = name
+            print(f"\n== {name} ==")
+            extractor = DocumentExtractor(OllamaClient(), name)
+            docs = evaluate(extractor, specs, args.docs, mapping, features_to=DATA_PATH)
+            ci = docs["ci95"]["field_accuracy_all"]
+            row = {"model": name, "size_gb": have[name]["size_gb"],
+                   "fields_right": fmt(docs["field_accuracy_all"], ci),
+                   "documents_right": docs["document_accuracy"],
+                   "seconds_per_document": docs["avg_seconds_per_document"]}  # fmt: skip
+            per_doc = docs["per_document"]
+            if items:
+                from mimic import receipts
+
+                real, _ = receipts.run(extractor, items, features_to=DATA_PATH)
+                row |= {"receipt_fields_right": fmt(real["field_accuracy_all"],
+                                                    real["ci95"]["field_accuracy_all"]),
+                        "seconds_per_receipt": real["avg_seconds_per_receipt"]}  # fmt: skip
+                per_doc = per_doc + real["per_document"]
+            scores.append([r / t for _, r, t in per_doc])
+            if len(scores) > 1:  # same documents as the first model: is the difference real?
+                d = paired_difference(scores[0], scores[-1])
+                verdict = "real" if d and d["real"] else "could be luck"
+                row["vs_" + names[0]] = f"{d['difference']:+.1%} ({verdict})" if d else "-"
+            rows.append(row)
+            _track_benchmark("compare", {"docs": str(args.docs), "receipts": args.receipts},
+                             {**docs, "size_gb": row["size_gb"]}, [])  # fmt: skip
+    finally:
+        settings.vision_model = before
+    head = list(dict.fromkeys(k for r in rows for k in r))
+    table = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    table += ["| " + " | ".join(str(r.get(h, "")) for h in head) + " |" for r in rows]
+    print("\n" + "\n".join(table))
+    Path("reports").mkdir(exist_ok=True)
+    Path("reports/model_comparison.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    Path("reports/model_comparison.md").write_text("\n".join(table) + "\n", encoding="utf-8")
+    print("\nSaved in reports/model_comparison.md. Choose one in the dashboard: Settings > Models.")
+    return rows
 
 
 def _demo_app_running(url: str) -> None:

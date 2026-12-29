@@ -182,14 +182,45 @@
   #done .stats { display: flex; gap: 28px; margin: 18px 0 26px; color: var(--ink-2); font-size: 14px; }
   #done .stats b { display: block; color: var(--ink); font-size: 22px; }
 
-  .after { display: flex; gap: 12px; margin-bottom: 12px; }
+  .after { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; justify-content: center; }
   a.btn { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); line-height: 1; }
   a.btn svg { width: 19px; height: 19px; color: var(--green-ink); }
+
+  /* ---------- model health ---------- */
+  #health { flex: 1; overflow: auto; padding-bottom: 20px; }
+  .h-head { display: flex; align-items: flex-end; justify-content: space-between; margin: 6px 0 18px; }
+  .h-head h1 { font-size: 30px; letter-spacing: -.8px; }
+  .h-head p { color: var(--ink-2); }
+  .h-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 14px; }
+  .h-stat { background: var(--soft); border-radius: 20px; padding: 16px 18px; }
+  .h-stat b { display: block; font-size: 26px; letter-spacing: -.6px; }
+  .h-stat span { color: var(--ink-2); font-size: 13px; }
+  .h-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .h-card { background: var(--soft); border-radius: 22px; padding: 18px 20px; min-width: 0; }
+  .h-card.wide { grid-column: 1 / -1; }
+  .h-card h3 { font-size: 15px; margin-bottom: 12px; }
+  .h-note { color: var(--ink-2); font-size: 13px; margin: -6px 0 10px; }
+  .bar { display: grid; grid-template-columns: 150px 1fr 64px; gap: 10px; align-items: center; margin: 7px 0;
+         font-size: 13.5px; }
+  .bar span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar i { display: block; height: 10px; border-radius: 6px; background: var(--softer); position: relative; overflow: hidden; }
+  .bar i b { position: absolute; inset: 0 auto 0 0; background: var(--green); border-radius: 6px; }
+  .bar i b.warn { background: var(--amber); }
+  .bar em { font-style: normal; color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13.5px; }
+  .kv dt { color: var(--ink-2); } .kv dd { margin: 0; font-weight: 600; }
+  .lvl { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .lvl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .lvl.moving::before { background: var(--amber); } .lvl.drifting::before { background: var(--red); }
+  .hist { font-size: 13.5px; } .hist div { padding: 6px 0; border-top: 1px solid var(--line); }
+  .hist div:first-child { border-top: 0; }
+  .empty-h { color: var(--ink-3); font-size: 13.5px; }
+  @media (max-width: 900px) { .h-stats { grid-template-columns: repeat(2, 1fr); } .h-grid { grid-template-columns: 1fr; } }
 
   /* ---------- sheets: teach (centre), settings (side) ---------- */
   .veil { position: fixed; inset: 0; background: rgba(0, 0, 0, .28); z-index: 10; }
   .sheet { position: fixed; z-index: 11; background: var(--bg); box-shadow: var(--shadow); }
-  #teach { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 32px));
+  #teach, #mail { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 32px));
            border-radius: 28px; padding: 28px; }
   #settings { top: 0; right: 0; bottom: 0; width: min(420px, 100%); padding: 24px; overflow: auto;
               border-radius: 28px 0 0 28px; }
@@ -212,6 +243,14 @@
          padding: 10px 12px; max-height: 260px; overflow: auto; color: var(--ink-2); }
   #log div { white-space: pre-wrap; padding: 1px 0; }
   #log .bad { color: var(--red); } #log .heal { color: var(--amber); }
+  .form-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; background: var(--soft);
+              border-radius: 14px; padding: 10px 12px; }
+  .form-row div { flex: 1; min-width: 0; }
+  .form-row b { display: block; font-size: 14.5px; }
+  .form-row small { color: var(--ink-3); font-size: 12.5px; display: block; overflow: hidden;
+                    text-overflow: ellipsis; white-space: nowrap; }
+  .form-row .btn.small { background: var(--bg); }
+  #home .link { font-size: 14.5px; margin-top: -12px; }
   .conn { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); margin-top: 22px; }
   .conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
   .conn i.on { background: var(--green); }
@@ -220,6 +259,13 @@
     #work { grid-template-columns: 1fr; grid-template-rows: 280px auto auto; }
     header { padding: 14px 16px; } main { padding: 0 16px 16px; }
     .form-pick label { display: none; }
+  }
+  @media (max-width: 560px) {
+    header { gap: 8px; flex-wrap: wrap; }
+    .brand span { font-size: 20px; }
+    .form-pick { order: 5; flex: 1 0 100%; padding: 4px; }
+    .form-pick select { flex: 1; min-width: 0; }
+    #home h1 { font-size: 34px; }
   }
 </style>
 </head>
@@ -243,6 +289,9 @@
   <button class="round" id="b-teach" type="button" title="Teach a new form" aria-label="Teach a new form">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
   </button>
+  <button class="round" id="b-health" type="button" title="Model health" aria-label="Model health">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+  </button>
   <button class="round" id="b-settings" type="button" title="Settings" aria-label="Settings">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
   </button>
@@ -262,10 +311,11 @@
     <div class="drop" id="drop">
       <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg></div>
       <strong>Drop invoices here</strong>
-      <small>PDF, photo or Excel</small><br>
+      <small>PDF, photo, Excel or an email from Outlook</small><br>
       <button class="btn" id="b-files" type="button">Choose files</button>
-      <input type="file" id="f-files" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.xlsx,.csv,.txt,.html,.htm">
+      <input type="file" id="f-files" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.xlsx,.csv,.txt,.html,.htm,.eml,.msg">
     </div>
+    <button class="link" id="b-mail" type="button">Get invoices from my email</button>
     <ul class="files" id="files"></ul>
     <button class="btn go big" id="b-start" type="button" disabled>Start</button>
     <p class="hint" id="home-note"></p>
@@ -294,6 +344,20 @@
       </div>
     </aside>
     <div class="queue" id="queue"></div>
+  </section>
+
+  <!-- model health -->
+  <section id="health" hidden>
+    <div class="h-head"><div><h1>Model health</h1><p id="h-sub">How reading goes in real use</p></div>
+      <button class="btn" id="b-health-back" type="button">Back</button></div>
+    <div class="h-stats" id="h-stats"></div>
+    <div class="h-grid">
+      <div class="h-card"><h3>Corrections by field</h3><div id="h-fields"></div></div>
+      <div class="h-card"><h3>Suppliers corrected most</h3><div id="h-suppliers"></div></div>
+      <div class="h-card"><h3>Checker in production</h3><div id="h-checker"></div></div>
+      <div class="h-card"><h3>Are documents changing?</h3><p class="h-note" id="h-drift-note"></p><div id="h-drift"></div></div>
+      <div class="h-card wide"><h3>Learning</h3><div id="h-learning"></div></div>
+    </div>
   </section>
 
   <!-- 3. done -->
@@ -334,6 +398,18 @@
   </div>
 </div>
 
+<!-- email inbox -->
+<div class="sheet" id="mail" hidden role="dialog" aria-labelledby="mail-h">
+  <h3 id="mail-h">Invoices from your email</h3>
+  <p class="sub" id="mail-help">Mimic looks at the last emails and keeps the invoices. It only reads: nothing is moved or marked as read, and your password is not saved.</p>
+  <label class="input"><span>Email</span><input id="m-user" type="email" placeholder="you@gmail.com" autocomplete="username"></label>
+  <label class="input"><span>App password</span><input id="m-pass" type="password" autocomplete="current-password" placeholder="16 letters from Google"></label>
+  <label class="input"><span>Server</span><input id="m-host" value="imap.gmail.com"></label>
+  <label class="input"><span>Days to look back</span><input id="m-days" type="number" value="14" min="1" max="365"></label>
+  <div class="row"><button class="btn go" id="b-mail-go" type="button">Get invoices</button>
+    <button class="btn" id="b-mail-cancel" type="button">Cancel</button></div>
+</div>
+
 <!-- settings -->
 <div class="sheet" id="settings" hidden role="dialog" aria-labelledby="settings-h">
   <div class="sheet-head"><h3 id="settings-h">Settings</h3>
@@ -344,6 +420,13 @@
   <label class="check"><input type="checkbox" id="f-confirm" checked> Ask before sending</label>
   <label class="check"><input type="checkbox" id="f-cursor" checked> Show the cursor</label>
   <label class="check"><input type="checkbox" id="f-heal" checked> Repair the form when it changes</label>
+  <div class="section">Models</div>
+  <label class="input"><span>Reads documents (vision)</span><select id="m-vision"><option>Loading...</option></select></label>
+  <label class="input"><span>Text, plans and spreadsheets</span><select id="m-text"><option>Loading...</option></select></label>
+  <p class="sub" id="models-note" style="margin:8px 0 0"></p>
+  <div class="row" style="margin-top:10px"><button class="btn small" id="b-models" type="button">Use these models</button></div>
+  <div class="section">Your forms</div>
+  <div id="forms-list"></div>
   <div class="section">Sign-in</div>
   <p class="sub" id="signin-text" style="margin:8px 0 0">Mimic keeps you signed in to the app you taught it.</p>
   <div class="row" style="margin-top:10px"><button class="btn small" id="b-forget" type="button">Sign out of this form</button></div>
@@ -377,15 +460,17 @@ let ws;
 
 /* ---------- views ---------- */
 function view(name) {
-  for (const v of ["home", "work", "done"]) $(v).hidden = v !== name;
+  for (const v of ["home", "work", "done", "health"]) $(v).hidden = v !== name;
 }
 function sheet(id) {
-  for (const s of ["teach", "settings"]) $(s).hidden = s !== id;
+  for (const s of ["teach", "settings", "mail"]) $(s).hidden = s !== id;
   $("veil").hidden = !id;
 }
 $("veil").onclick = () => { if (!$("teach-live").hidden) return; sheet(null); };
 $("b-settings").onclick = async () => {
   sheet("settings");
+  renderForms();
+  renderModels();
   const name = $("f-skill").value;
   if (!name) return;
   try {
@@ -429,6 +514,7 @@ function plainFlag(flag) {
   if (/^ambiguous|day.*month/i.test(f)) return "Day and month could be swapped: check it";
   if (/subtotal|final total/.test(f)) return "Took the total with taxes: check it";
   if (/^fixed from the text/.test(f)) return "Corrected from the invoice text";
+  if (/^may be wrong/.test(f)) return "Check it: " + f.replace(/^may be wrong \(\d+%\):\s*/, "");
   if (isDupText(f)) return f.charAt(0).toUpperCase() + f.slice(1);
   return f.charAt(0).toUpperCase() + f.slice(1);
 }
@@ -473,8 +559,10 @@ function setButtons() {
   const c = S.confirming;
   $("b-approve").disabled = !(S.reviewing || c);
   $("b-skip").disabled = !(S.reviewing || c);
-  $("b-all").disabled = !S.reviewing;
-  $("b-pause").disabled = !S.running; $("b-stop").disabled = !S.running;
+  $("b-all").disabled = !(S.reviewing || c);
+  $("b-all").textContent = c ? "Send all the rest" : "Fill all the rest";
+  $("b-pause").disabled = !S.running; $("b-stop").disabled = !(S.running || S.failed);
+  $("b-stop").textContent = S.failed ? "Back" : "Stop";
   $("b-approve").textContent = c ? "Send" : S.workflow ? "Run it" : "Fill the form";
   $("b-skip").textContent = c ? "Don't send" : "Skip";
   $("b-pause").textContent = S.paused ? "Resume" : "Pause";
@@ -685,8 +773,9 @@ function handle(e) {
     }
 
     case "error":
-      Object.assign(S, { running: false, reviewing: false, confirming: false });
+      Object.assign(S, { running: false, reviewing: false, confirming: false, failed: true });
       setState("", "Stopped");
+      if (!S.finished) { $("t-title").textContent = "Could not start"; $("screen-text").textContent = "Nothing was sent."; }
       msg(e.message, "err"); log(`Error: ${e.message}`, "bad"); setButtons();
       return;
   }
@@ -718,6 +807,7 @@ function skip() {
   S.reviewing = false; send({ action: "skip" }); msg(""); renderPlan(); setButtons();
 }
 function approveAll() {
+  if (S.confirming) { S.confirming = false; send({ action: "approve_all" }); msg(""); setButtons(); return; }
   if (!S.reviewing) return;
   const blank = [...document.querySelectorAll(".field.empty input")].filter((i) => !i.value.trim());
   if (blank.length) { blank[0].focus(); msg("Type the missing value first", "err"); return; }
@@ -729,7 +819,9 @@ $("b-approve").onclick = approve;
 $("b-skip").onclick = skip;
 $("b-all").onclick = approveAll;
 $("b-pause").onclick = () => S.running && send({ action: S.paused ? "resume" : "pause" });
-$("b-stop").onclick = () => { S.stopped = true; send({ action: "stop" }); msg("Stopping..."); };
+$("b-stop").onclick = () => {
+  if (S.failed) { S.failed = false; $("b-again").onclick(); return; }
+  S.stopped = true; send({ action: "stop" }); msg("Stopping..."); };
 $("fields").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); approve(); } });
 
 /* ---------- start ---------- */
@@ -737,7 +829,7 @@ async function start(body) {
   $("log").innerHTML = ""; $("screen").hidden = true; $("screen-note").hidden = false;
   $("screen-text").textContent = "Reading invoices..."; $("fields").innerHTML = `<p class="placeholder">Values appear here</p>`;
   $("t-count").textContent = "Invoice"; $("t-title").textContent = "Getting ready"; msg("");
-  Object.assign(S, { tasks: {}, total: body.limit, finished: 0, stopped: false }); $("queue").innerHTML = "";
+  Object.assign(S, { tasks: {}, total: body.limit, finished: 0, stopped: false, failed: false }); $("queue").innerHTML = "";
   view("work");
   const r = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) { view("home"); $("home-note").textContent = `Could not start: ${(await r.json()).detail}`; }
@@ -801,6 +893,143 @@ async function loadWorkflows() {
       : "<option value=''>No workflow files</option>";
   } catch { $("f-workflow").innerHTML = "<option value=''>Unavailable</option>"; }
 }
+
+/* ---------- model health ---------- */
+let lastView = "home";
+$("b-health").onclick = () => {
+  if (!$("health").hidden) return;
+  lastView = ["home", "work", "done"].find((v) => !$(v).hidden) || "home";
+  view("health"); renderHealth();
+};
+$("b-health-back").onclick = () => view(lastView);
+const pct = (x) => x == null ? "-" : `${Math.round(x * 100)}%`;
+function bars(rows, value, label, warnAbove = 1) {
+  if (!rows.length) return `<p class="empty-h">Nothing yet: approve a few invoices first.</p>`;
+  const top = Math.max(...rows.map(value), 0.0001);
+  return rows.map((r) => `<div class="bar"><span title="${esc(r.name)}">${esc(r.name)}</span>
+    <i><b class="${value(r) > warnAbove ? "warn" : ""}" style="width:${(value(r) / top) * 100}%"></b></i>
+    <em>${label(r)}</em></div>`).join("");
+}
+async function renderHealth() {
+  let h;
+  try { h = await (await fetch("/api/health")).json(); } catch (e) { $("h-sub").textContent = "Could not load."; return; }
+  const c = h.checker_in_use;
+  const stats = [
+    [h.values_checked_by_people, "values checked by you"],
+    [h.values_checked_by_people ? pct(h.corrected / h.values_checked_by_people) : "-", "had to be corrected"],
+    [c.errors_caught == null ? "-" : pct(c.errors_caught), c.errors_caught == null ? `mistakes flagged (after ${5} corrections)` : "of mistakes were flagged"],
+    [h.memory.suppliers, "suppliers remembered"],
+    [h.learning.next_training_in, "values until it learns again"],
+  ];
+  $("h-stats").innerHTML = stats.map(([v, l]) => `<div class="h-stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  $("h-fields").innerHTML = bars(h.fields, (r) => r.rate, (r) => `${pct(r.rate)} of ${r.values}`, 0.1);
+  $("h-suppliers").innerHTML = bars(h.suppliers.filter((r) => r.corrected), (r) => r.corrected, (r) => `${r.corrected} fixed`);
+  const p = h.checker;
+  if (!p) $("h-checker").innerHTML = `<p class="empty-h">No trained checker yet: Mimic uses the confidence rule. Train one with: mimic extract checker</p>`;
+  else {
+    const ev = p.evaluation || {};
+    const caught = ev.model ? [{ name: `${p.kind} (in use)`, v: ev.model.errors_caught }, { name: "confidence rule", v: ev.rule.errors_caught }] : [];
+    $("h-checker").innerHTML = `<dl class="kv"><dt>Model</dt><dd>${esc(p.kind)}${p.version ? " v" + esc(p.version) : ""}</dd>
+      <dt>Trained</dt><dd>${esc(p.trained || "-")} on ${esc(p.trained_on || "-")} values</dd>
+      <dt>Calibrated</dt><dd>${p.calibrated ? `yes (error ${ev.ece_before ?? "-"} → ${ev.ece_after ?? "-"})` : "no"}</dd>
+      <dt>In real use</dt><dd>${c.precision != null ? `${pct(c.precision)} of its flags were real mistakes` : "not measured yet"}</dd></dl>
+      <div style="margin-top:12px"><span class="h-note">Mistakes caught for the same checking work, in tests</span>
+      ${bars(caught, (r) => r.v, (r) => pct(r.v))}</div>`;
+  }
+  const worst = h.drift.reduce((a, d) => (d.psi > a.psi ? d : a), { psi: 0, level: "stable" });
+  const dc = h.drift_compared;
+  $("h-drift-note").textContent = h.drift.length
+    ? `Newest ${dc.recent_rows} values compared with the ${dc.benchmark_rows} it learned from (PSI: below 0.1 stable, above 0.25 drifting).`
+    : `Measured once there are ${dc.needed} values on each side (now ${dc.recent_rows} from use, ${dc.benchmark_rows} from benchmarks).`;
+  $("h-drift").innerHTML = h.drift.map((d) => `<div class="bar"><span>${esc(d.feature.replace(/_/g, " "))}</span>
+    <i><b class="${d.level === "stable" ? "" : "warn"}" style="width:${Math.min(d.psi / 0.5, 1) * 100}%"></b></i>
+    <em><span class="lvl ${d.level}">${d.psi.toFixed(2)}</span></em></div>`).join("");
+  const hist = h.learning.history.slice().reverse();
+  $("h-learning").innerHTML = hist.length ? `<div class="hist">${hist.map((x) => `<div><b>${esc(x.time)}</b> · ${esc(x.outcome)}
+    ${x.challenger != null ? ` · new model caught ${pct(x.challenger)} vs ${pct(x.champion)}` : ""}${x.detail ? ` · ${esc(x.detail)}` : ""}</div>`).join("")}</div>`
+    : `<p class="empty-h">It retrains on its own every ${h.learning.next_training_in + h.learning.rows_from_use} corrected values, and keeps the new model only if it catches more mistakes.</p>`;
+  $("h-sub").textContent = worst.level === "drifting" ? "Documents look different from what it learned: expect more checks." : "How reading goes in real use";
+}
+
+/* ---------- models ---------- */
+async function renderModels() {
+  try {
+    const m = await (await fetch("/api/models")).json();
+    if (!m.ollama) {
+      $("m-vision").innerHTML = $("m-text").innerHTML = `<option>Ollama is not answering</option>`;
+      $("models-note").textContent = "Open the Ollama app, then this panel again."; $("b-models").disabled = true;
+      return;
+    }
+    const opt = (list, current) => list.map((x) => `<option value="${esc(x.name)}" ${x.name === current ? "selected" : ""}>${esc(x.name)} · ${x.size_gb} GB</option>`).join("");
+    const vision = m.installed.filter((x) => x.vision), text = m.installed.filter((x) => x.text);
+    const pick = (list, current, order) => list.some((x) => x.name === current) ? current
+      : (order.find((n) => list.some((x) => x.name === n)) || (list[0] || {}).name);
+    $("m-vision").innerHTML = opt(vision, pick(vision, m.vision, m.suggested.vision)) || `<option value="">No vision model installed</option>`;
+    $("m-text").innerHTML = opt(text, pick(text, m.text, m.suggested.text));
+    const more = m.suggested.vision.filter((n) => !m.installed.some((x) => x.name === n)).slice(0, 2);
+    $("models-note").textContent = more.length ? `More to try: ollama pull ${more.join(", ollama pull ")}` : "";
+    $("b-models").disabled = !vision.length;
+  } catch (e) { $("models-note").textContent = "Could not list the models."; }
+}
+$("b-models").onclick = async () => {
+  const r = await fetch("/api/models", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vision: $("m-vision").value, text: $("m-text").value }) });
+  const out = await r.json();
+  $("models-note").textContent = r.ok ? `In use: ${out.vision} and ${out.text}` : out.detail;
+};
+
+/* ---------- your forms ---------- */
+async function renderForms() {
+  try {
+    const skills = await (await fetch("/api/skills")).json();
+    $("forms-list").innerHTML = skills.length ? skills.map((s) => `<div class="form-row">
+      <div><b>${esc(s.name)}</b><small>${esc((s.parameters || []).join(", "))}</small></div>
+      <button class="btn small" data-rename="${esc(s.name)}" type="button">Rename</button>
+      <button class="btn small" data-delete="${esc(s.name)}" type="button">Delete</button></div>`).join("")
+      : `<p class="sub" style="margin:8px 0 0">No form yet: press + to teach one.</p>`;
+  } catch (e) { $("forms-list").textContent = "Could not load the forms."; }
+}
+$("forms-list").addEventListener("click", async (e) => {
+  const rename = e.target.dataset.rename, remove = e.target.dataset.delete;
+  if (rename) {
+    const name = prompt(`New name for ${rename}`, rename);
+    if (!name || name === rename) return;
+    const r = await fetch(`/api/skills/${encodeURIComponent(rename)}/rename`, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    if (!r.ok) { alertLine((await r.json()).detail); return; }
+    const out = await r.json();
+    try { if (localStorage.getItem("mimic-form") === rename) localStorage.setItem("mimic-form", out.renamed); } catch (x) {}
+    await loadSkills(out.renamed); renderForms();
+  }
+  if (remove) {
+    if (!confirm(`Delete the form ${remove}? Mimic forgets how to fill it, and signs out of it.`)) return;
+    const r = await fetch(`/api/skills/${encodeURIComponent(remove)}`, { method: "DELETE" });
+    if (!r.ok) { alertLine((await r.json()).detail); return; }
+    await loadSkills(); renderForms();
+  }
+});
+function alertLine(text) { log(text, "bad"); $("signin-text").textContent = text; }
+
+/* ---------- email inbox ---------- */
+$("b-mail").onclick = () => { sheet("mail"); $("m-user").focus(); };
+$("b-mail-cancel").onclick = () => sheet(null);
+$("b-mail-go").onclick = async () => {
+  $("b-mail-go").disabled = true; $("mail-help").textContent = "Looking at your emails...";
+  try {
+    const r = await fetch("/api/inbox/imap", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host: $("m-host").value, user: $("m-user").value, password: $("m-pass").value,
+                             days: Number($("m-days").value) || 14 }) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.detail);
+    $("m-pass").value = "";
+    S.files = out.saved; S.docsPath = out.path;
+    $("files").innerHTML = out.saved.map((n) => `<li>${esc(n)}</li>`).join("");
+    $("home-note").textContent = `${out.saved.length} invoice(s) found in ${out.emails} emails`;
+    sheet(null); setButtons();
+  } catch (err) {
+    $("mail-help").textContent = err.message;
+  } finally { $("b-mail-go").disabled = false; }
+};
 
 /* ---------- teach ---------- */
 function resetTeach() {

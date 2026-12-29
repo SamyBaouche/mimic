@@ -59,7 +59,7 @@ def generate_mail(out_dir: Path, n: int = 12, seed: int = 11) -> dict:
             message_id = f"mail-{i:04d}"
             (out_dir / f"{message_id}.eml").write_bytes(bytes(build_message(inv, pdf, i, rng)))
             truth[message_id] = inv
-    (out_dir / "truth.json").write_text(json.dumps(truth, indent=2))
+    (out_dir / "truth.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
     return truth
 
 
