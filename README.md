@@ -10,32 +10,33 @@ Show it your form once. It fills every invoice the same way, and asks you before
 [![PyPI](https://img.shields.io/pypi/v/mimic-agent?color=3776AB&label=PyPI)](https://pypi.org/project/mimic-agent/)
 [![CI](https://github.com/SamyBaouche/mimic/actions/workflows/ci.yml/badge.svg)](https://github.com/SamyBaouche/mimic/actions/workflows/ci.yml)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Model-element--matcher-FFD21E)](https://huggingface.co/SamyBaouche/mimic-element-matcher)
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](#quickstart)
-[![LangGraph](https://img.shields.io/badge/Agent-LangGraph-1C3C3C)](#how-it-works)
 [![Ollama](https://img.shields.io/badge/Models-100%25%20local-000000?logo=ollama&logoColor=white)](#quickstart)
-[![Memory](https://img.shields.io/badge/Memory-SQLite%20%7C%20pgvector-4169E1?logo=postgresql&logoColor=white)](#how-it-works)
-[![XGBoost](https://img.shields.io/badge/ML-XGBoost-EB6E00)](#predicting-failures)
-[![MLflow](https://img.shields.io/badge/Tracking-MLflow-0194E2?logo=mlflow&logoColor=white)](#experiments-and-model-versions-mlflow)
-[![Monitoring](https://img.shields.io/badge/Monitoring-Prometheus%20%7C%20Grafana-E6522C?logo=prometheus&logoColor=white)](#run-it-like-a-service-docker-and-monitoring)
-[![Docker](https://img.shields.io/badge/Docker-compose%20%2B%20GPU-2496ED?logo=docker&logoColor=white)](#run-it-like-a-service-docker-and-monitoring)
+[![MLflow](https://img.shields.io/badge/Tracking-MLflow-0194E2?logo=mlflow&logoColor=white)](#under-the-hood)
+[![Docker](https://img.shields.io/badge/Docker-compose%20%2B%20GPU-2496ED?logo=docker&logoColor=white)](#under-the-hood)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/SamyBaouche/mimic/blob/main/LICENSE)
 
-<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/demo.gif" alt="Mimic: invoices dropped, read, and typed into the form by the agent's cursor, each one approved" width="820"/>
+<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/demo.gif" alt="Mimic: three invoices dropped, read, typed into the form by the agent's cursor, approved, then emailed for approval with the Excel file" width="880"/>
 
-[Install](#quickstart) · [Guide](https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md) · [Results](#results) · [How it works](#how-it-works) · [Roadmap](#roadmap)
+[Watch in HD](https://github.com/SamyBaouche/mimic/blob/main/docs/demo.mp4) · [Install](#quickstart) · [Guide](https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md) · [Results](#results) · [Under the hood](#under-the-hood)
 
 </div>
 
 ---
 
-## What it does
+## See it work
 
 <table>
 <tr>
-<td width="25%" align="center"><b>Reads any invoice</b><br/><sub>PDF, scan, phone photo, Excel or email, French or English, with GST/QST.</sub></td>
-<td width="25%" align="center"><b>Fills your form</b><br/><sub>Learned from one demo. You watch its cursor type each value.</sub></td>
-<td width="25%" align="center"><b>Asks first</b><br/><sub>You check every value. Duplicates are caught. Nothing is sent without your OK.</sub></td>
-<td width="25%" align="center"><b>Hands it over</b><br/><sub>An Excel file, an approval email ready to send, and an audit log.</sub></td>
+<td width="50%"><b>1. Drop invoices</b><br/><sub>PDF, phone photo, Excel or an email from Outlook</sub><br/><img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/screens/home.png" alt="Start page: three invoices dropped"/></td>
+<td width="50%"><b>2. Check, then send</b><br/><sub>The agent fills your form. Nothing is saved until you press Send</sub><br/><img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/screens/review.png" alt="The form filled by the agent, waiting for Send"/></td>
+</tr>
+<tr>
+<td><b>3. Email it for approval</b><br/><sub>A draft with the summary, the total and the Excel file attached</sub><br/><img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/screens/email.png" alt="Approval email draft with the Excel file attached"/></td>
+<td><b>4. One Excel file</b><br/><sub>Every invoice entered, ready for your books</sub><br/><img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/screens/excel.png" alt="Excel file of the invoices entered"/></td>
+</tr>
+<tr>
+<td><b>Pick your models</b><br/><sub>Any Ollama model installed on your computer</sub><br/><img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/screens/settings.png" alt="Settings: choose the Ollama models"/></td>
+<td><b>Model health</b><br/><sub>What you corrected, and whether new invoices look different</sub><br/><img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/screens/health.png" alt="Model health page in dark mode"/></td>
 </tr>
 </table>
 
@@ -45,6 +46,22 @@ Show it your form once. It fills every invoice the same way, and asks you before
 > and repairs itself when the interface changes. Invoices are where it starts.
 
 ## Results
+
+<sub>Local models on a consumer PC, every result checked against what the app really saved</sub>
+
+| | Result |
+|:--|:--|
+| **Real scanned receipts** (300, ICDAR 2019 SROIE) | **97.4%** of fields right |
+| **Hard invoices** (two pages, French taxes, phone photos, Excel, emails) | **30/30** fully right |
+| **A real app it was not built for** (stock Django admin) | **30/30** rows saved |
+| **After a UI redesign** | **0% → 100%** with self-healing |
+| **Flaky pages** (cookie banners, slow buttons) | **−83%** failed actions |
+| **Repairing a broken button** | **8.4 s → 7.7 ms** with a fine-tuned model |
+
+<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/robustness.svg" alt="Fields read right on degraded invoices: clean 98%, strong blur 79%, every other condition 98 to 100%" width="640"/>
+
+<details>
+<summary><b>All results</b></summary>
 
 <sub>Local models on a consumer PC · every result checked against what the app really saved</sub>
 
@@ -62,7 +79,45 @@ Show it your form once. It fills every invoice the same way, and asks you before
 | Flaky pages (cookie banners, slow buttons, errors), 50 tasks | 29 failed actions, 42% of tasks done | **5** failed actions (**−83%**), **90%** of tasks done |
 | Speed vs. always fixing the page | 3.2 s / task | **1.3 s** / task (**58% faster**), fixing 11% as many steps |
 
-## Learning from use
+</details>
+
+## Quickstart
+
+**Windows** (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/SamyBaouche/mimic/main/install.ps1 | iex"
+```
+
+**macOS / Linux**:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/SamyBaouche/mimic/main/install.sh | sh
+```
+
+The installer sets up uv (with its own Python), Mimic and [Ollama](https://ollama.com) (the free
+app that runs the AI models on your computer), then opens Mimic. No account, no database,
+nothing sent to the cloud. Already have Python? `pip install mimic-agent && mimic start`.
+
+Then, no more terminal ([full guide](https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md)):
+
+1. **Show Mimic your form** (once): press **+**, paste the address of your accounting
+   software's "new bill" page, enter one invoice as usual and press Save, then **Finish**. Mimic
+   stays signed in. (The demo app's form is already learned, to try Mimic at once.)
+2. **Drop your invoices**: PDFs, scans, phone photos, Excel, CSV, HTML or text.
+3. **Check and send**: for each invoice, Mimic shows what it read (doubtful values in orange,
+   duplicates caught), its cursor fills the form, and it **waits for your OK** before Save.
+4. **Hand it over**: **Download Excel** (one row per invoice) or **Email for approval** (a
+   draft with the summary, the total and the Excel attached, ready to send).
+
+Next times: `mimic start`.
+
+## Under the hood
+
+<sub>For engineers: models, measurements and operations. Click to open.</sub>
+
+<details>
+<summary><b>Learning from use: field checker, supplier memory, continuous learning</b></summary>
 
 <sub>Three pieces that make Mimic better the more it is used, each one measured</sub>
 
@@ -77,7 +132,10 @@ Show it your form once. It fills every invoice the same way, and asks you before
 Everything is tracked in MLflow; the checker is registered as `mimic-field-checker` and the
 version promoted to `production` is the one Mimic loads.
 
-## How sure the numbers are
+</details>
+
+<details>
+<summary><b>How sure the numbers are: confidence intervals, model comparison, robustness</b></summary>
 
 <sub>Small benchmarks can flatter a model: every number comes with how much it could move</sub>
 
@@ -100,7 +158,6 @@ version promoted to `production` is the one Mimic loads.
 - **Robustness**: `mimic extract robustness` reads the same invoices blurred, tilted, dark,
   heavily compressed, shrunk and noisy, and reports for each condition the fields read right
   and, when reading gets worse, whether Mimic still flags its mistakes.
-<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/robustness.svg" alt="Fields read right on degraded invoices: clean 98%, strong blur 79%, every other condition 98 to 100%" width="720"/>
 
 | 20 invoices read as pictures, 7B | Fields right (95% CI) | Documents fully right | Mistakes flagged |
 |:--|--:|--:|--:|
@@ -121,7 +178,10 @@ text layer catches it, on a picture nothing does yet ([#7](https://github.com/Sa
 - **Structured output**: the models answer through a JSON schema (field names, allowed choices,
   confidence between 0 and 1); every benchmark counts the answers that still broke it.
 
-## Run it like a service: Docker and monitoring
+</details>
+
+<details>
+<summary><b>Run it like a service: Docker, Prometheus, Grafana</b></summary>
 
 ```bash
 docker compose up -d
@@ -144,7 +204,10 @@ mistakes the checker flags in real use, drift of new documents (PSI, with the 0.
 thresholds), self-healed steps by strategy, and the models in use. `/metrics` works without
 Docker too (`mimic start`, then http://localhost:8765/metrics).
 
-## How it works
+</details>
+
+<details>
+<summary><b>How it works: agent, self-healing, failure prediction, document reading</b></summary>
 
 ```mermaid
 flowchart LR
@@ -313,7 +376,6 @@ In the dashboard, each email's plan is shown skill by skill: the values read fro
 attachment (uncertain ones flagged), the skills a rule skips and why. Approve, skip or approve
 the rest, then watch every skill run in the agent browser.
 
-<img src="https://raw.githubusercontent.com/SamyBaouche/mimic/main/docs/dashboard-workflow.png" alt="Dashboard: one email's plan, skill by skill, waiting for approval" width="820"/>
 
 ### Distilling vision into a small model
 
@@ -378,38 +440,10 @@ mimic models ui                  # browse every run in the MLflow UI
 The first version of a model goes to production by itself; without MLflow (or with
 `MIMIC_TRACKING=off`) nothing is logged and the models in `./models` are used as before.
 
-## Quickstart
+</details>
 
-**Windows** (PowerShell):
-
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/SamyBaouche/mimic/main/install.ps1 | iex"
-```
-
-**macOS / Linux**:
-
-```bash
-curl -LsSf https://raw.githubusercontent.com/SamyBaouche/mimic/main/install.sh | sh
-```
-
-The installer sets up uv (with its own Python), Mimic and [Ollama](https://ollama.com) (the free
-app that runs the AI models on your computer), then opens Mimic. No account, no database,
-nothing sent to the cloud. Already have Python? `pip install mimic-agent && mimic start`.
-
-Then, no more terminal ([full guide](https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md)):
-
-1. **Show Mimic your form** (once): press **+**, paste the address of your accounting
-   software's "new bill" page, enter one invoice as usual and press Save, then **Finish**. Mimic
-   stays signed in. (The demo app's form is already learned, to try Mimic at once.)
-2. **Drop your invoices**: PDFs, scans, phone photos, Excel, CSV, HTML or text.
-3. **Check and send**: for each invoice, Mimic shows what it read (doubtful values in orange,
-   duplicates caught), its cursor fills the form, and it **waits for your OK** before Save.
-4. **Hand it over**: **Download Excel** (one row per invoice) or **Email for approval** (a
-   draft with the summary, the total and the Excel attached, ready to send).
-
-Next times: `mimic start`.
-
-### For developers
+<details>
+<summary><b>For developers: install from source, commands, configuration</b></summary>
 
 ```bash
 mimic doctor --pull   # picks the models for your machine, downloads them, checks everything else
@@ -515,7 +549,10 @@ A small accounts-payable app used to train and grade the agent.
 
 </details>
 
-## Built with
+</details>
+
+<details>
+<summary><b>Built with</b></summary>
 
 | Layer | Tools |
 |:--|:--|
@@ -528,7 +565,19 @@ A small accounts-payable app used to train and grade the agent.
 | Dashboard & CLI | FastAPI · WebSocket · Chrome DevTools Protocol screencast · `mimic` CLI |
 | Quality | pytest (327 tests on Linux, Windows, macOS) · Ruff · GitHub Actions · Docker build in CI |
 
+</details>
+
 ## Roadmap
+
+- [ ] v1.4: fine-tune the vision model with QLoRA ([#4](https://github.com/SamyBaouche/mimic/issues/4)), retrain on drift ([#5](https://github.com/SamyBaouche/mimic/issues/5)),
+      alerts ([#6](https://github.com/SamyBaouche/mimic/issues/6)), QuickBooks and Xero ([#8](https://github.com/SamyBaouche/mimic/issues/8)), Gmail sign-in ([#9](https://github.com/SamyBaouche/mimic/issues/9))
+- [ ] v2.0: learn from a screen recording ([#10](https://github.com/SamyBaouche/mimic/issues/10)), desktop apps ([#11](https://github.com/SamyBaouche/mimic/issues/11)), teams with
+      sign-in and a Helm chart ([#12](https://github.com/SamyBaouche/mimic/issues/12))
+
+All planned work: [milestones](https://github.com/SamyBaouche/mimic/milestones).
+
+<details>
+<summary><b>Done so far</b></summary>
 
 - [x] Learn from one demonstration · replay · plan review
 - [x] Self-healing with memory, embeddings and vision
@@ -551,14 +600,11 @@ A small accounts-payable app used to train and grade the agent.
       model choice and comparison, continuous learning (champion/challenger), Model health
 - [x] v1.3: confidence intervals and paired model comparisons, robustness benchmark, schema
       checks, Docker Compose with the GPU, Prometheus metrics and a Grafana dashboard
-- [ ] v1.4: fine-tune the vision model with QLoRA ([#4](https://github.com/SamyBaouche/mimic/issues/4)), retrain on drift ([#5](https://github.com/SamyBaouche/mimic/issues/5)),
-      alerts ([#6](https://github.com/SamyBaouche/mimic/issues/6)), QuickBooks and Xero ([#8](https://github.com/SamyBaouche/mimic/issues/8)), Gmail sign-in ([#9](https://github.com/SamyBaouche/mimic/issues/9))
-- [ ] v2.0: learn from a screen recording ([#10](https://github.com/SamyBaouche/mimic/issues/10)), desktop apps ([#11](https://github.com/SamyBaouche/mimic/issues/11)), teams with
-      sign-in and a Helm chart ([#12](https://github.com/SamyBaouche/mimic/issues/12))
 
-All planned work: [milestones](https://github.com/SamyBaouche/mimic/milestones).
+</details>
 
-## Limitations
+<details>
+<summary><b>Limitations</b></summary>
 
 - **Web apps only** for now, learned from **live demonstrations** (not videos yet).
 - A skill **repeats one path**. Decisions ("if the amount is over 5 000 $, send for approval")
@@ -583,3 +629,5 @@ All planned work: [milestones](https://github.com/SamyBaouche/mimic/milestones).
 MIT © 2026 [Samy Baouche](https://www.linkedin.com/in/samybaouche)
 
 </div>
+
+</details>
