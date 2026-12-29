@@ -344,3 +344,53 @@ def test_plain_error_names_ollama():
     other = httpx.ConnectError("refused", request=httpx.Request("GET", "http://localhost:8001/"))
     assert plain_error(other).startswith("Could not reach http://localhost:8001/")
     assert plain_error(ValueError("bad")) == "ValueError: bad"
+
+
+def test_only_this_computer_can_drive_the_dashboard():
+    """DNS rebinding: a page on evil.example made to resolve to 127.0.0.1 must get nothing."""
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    from mimic.server import _hostname
+
+    client = TestClient(create_app(RunManager(EventBus())), base_url="http://localhost:8765")
+    assert client.get("/api/skills").status_code == 200
+    assert client.get("/api/skills", headers={"host": "evil.example:8765"}).status_code == 403
+    assert client.get("/metrics", headers={"host": "127.0.0.1:8765"}).status_code == 200
+    assert client.get("/", headers={"host": "[::1]:8765"}).status_code == 200
+    # a state change from another site's page is refused, from the dashboard itself it is not
+    stop = {"origin": "http://evil.example"}
+    assert client.delete("/api/skills/nope", headers=stop).status_code == 403
+    assert (
+        client.delete("/api/skills/nope", headers={"origin": "http://localhost:8765"}).status_code
+        == 404
+    )
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws", headers={"origin": "http://evil.example"}) as ws:
+            ws.receive_text()
+    with client.websocket_connect("/ws", headers={"origin": "http://localhost:8765"}):
+        pass
+    assert _hostname("http://[::1]:8765/x") == "::1" and _hostname("Mimic.LAN:80") == "mimic.lan"
+
+
+def test_extra_hosts_can_be_allowed(monkeypatch):
+    from mimic.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "mimic_allowed_hosts", "testserver, mimic")
+    client = TestClient(create_app(RunManager(EventBus())), base_url="http://mimic:8765")
+    assert client.get("/metrics").status_code == 200
+
+
+def test_a_page_opened_long_after_a_run_starts_fresh():
+    import asyncio
+
+    bus = EventBus()
+    bus.publish({"type": "run_started", "total": 1})
+    bus.publish({"type": "run_done", "report": {}})
+
+    async def replayed():
+        return bus.subscribe().qsize()
+
+    assert asyncio.run(replayed()) == 2  # just finished: the page catches up
+    bus._history[-1]["ts"] -= EventBus.REPLAY_AFTER_END_S + 1
+    assert asyncio.run(replayed()) == 0  # finished long ago: start on the drop zone

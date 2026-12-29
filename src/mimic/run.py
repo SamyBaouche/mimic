@@ -553,9 +553,19 @@ def records_from_documents(
     records, titles, flags, truth = [], [], [], []
     print(f"Reading {len(docs)} documents with {extractor.model}...")
     for doc in docs:
-        ex = extractor.extract(doc, specs)
         record_flags = {}
-        doubtful = set(ex.uncertain())  # the trained checker if there is one, else the rule
+        try:
+            ex = extractor.extract(doc, specs)
+            doubtful = set(ex.uncertain())  # the trained checker if there is one, else the rule
+        except Exception as exc:  # noqa: BLE001 - one unreadable document never stops a batch
+            from mimic.extract import Extracted, Extraction
+
+            reason = f"could not read it: {str(exc)[:120]}"
+            print(f"  {doc.name:<24} {reason}")
+            ex = Extraction(
+                doc.name, {s.parameter: Extracted(None, 0.0, None, reason) for s in specs}, 0.0
+            )
+            doubtful = set()
         for param, got in ex.fields.items():
             if got.value is None:
                 record_flags[param] = got.note or "not found"

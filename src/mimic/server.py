@@ -260,10 +260,63 @@ def default_runner(req: RunRequest, approver, emit) -> None:
         learner.maybe_retrain(emit)  # in the background, once enough corrections came in
 
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _hostname(value: str) -> str:
+    """'localhost:8765' -> 'localhost', '[::1]:8765' -> '::1', 'http://x:1' -> 'x'."""
+    value = value.strip().lower().split("://", 1)[-1].split("/", 1)[0]
+    if value.startswith("["):
+        return value[1:].split("]", 1)[0]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+def allowed_hosts() -> set[str]:
+    extra = {h.strip().lower() for h in get_settings().mimic_allowed_hosts.split(",") if h.strip()}
+    return LOCAL_HOSTS | extra
+
+
+class LocalOnly:
+    """The dashboard has no sign-in, so a web page must never be able to drive it. A page on
+    another site can still reach localhost through DNS rebinding (its own domain made to point
+    at 127.0.0.1): refuse any request whose Host is not this computer, and any state-changing
+    request or WebSocket whose Origin is another site."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        hosts = allowed_hosts()
+        bad = _hostname(headers.get("host", "")) not in hosts
+        origin = headers.get("origin")
+        if (
+            origin
+            and origin != "null"
+            and (scope["type"] == "websocket" or scope.get("method") in UNSAFE)
+        ):
+            bad = bad or _hostname(origin) not in hosts
+        elif origin == "null" and scope.get("method") in UNSAFE:
+            bad = True
+        if not bad:
+            return await self.app(scope, receive, send)
+        if scope["type"] == "websocket":
+            await receive()  # the connect message
+            return await send({"type": "websocket.close", "code": 4403})
+        body = b"Mimic only answers on this computer (http://localhost). See MIMIC_ALLOWED_HOSTS."
+        await send({"type": "http.response.start", "status": 403,
+                    "headers": [(b"content-type", b"text/plain; charset=utf-8")]})  # fmt: skip
+        await send({"type": "http.response.body", "body": body})
+
+
 def create_app(manager: RunManager | None = None) -> FastAPI:
     bus = manager.bus if manager else EventBus()
     manager = manager or RunManager(bus)
     app = FastAPI(title="Mimic dashboard")
+    app.add_middleware(LocalOnly)
     app.state.manager = manager
     from mimic.ollama_models import apply_saved
 

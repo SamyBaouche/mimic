@@ -15,8 +15,12 @@ class Settings(BaseSettings):
     # The dashboard has no sign-in: it listens on this computer only. Docker sets 0.0.0.0
     # inside the container, and the compose file publishes it on 127.0.0.1 of the host.
     mimic_bind: str = "127.0.0.1"  # env: MIMIC_BIND
+    # Host names the dashboard answers to, besides localhost (DNS-rebinding protection).
+    mimic_allowed_hosts: str = ""  # env: MIMIC_ALLOWED_HOSTS=mimic.lan,192.168.1.20
     # Ollama reads 4096 tokens by default: a two-page invoice in pictures needs more.
     ollama_num_ctx: int = 8192  # env: OLLAMA_NUM_CTX
+    # Longest a single model answer may take, in seconds, before the document is given up.
+    mimic_read_timeout: float = 300.0  # env: MIMIC_READ_TIMEOUT
     # Local models. auto picks "standard" (7B) or "light" (3B) from this computer's memory;
     # VISION_MODEL / PLANNER_MODEL override one model. See mimic.hardware.
     mimic_profile: str = "auto"  # env: MIMIC_PROFILE = auto | standard | light

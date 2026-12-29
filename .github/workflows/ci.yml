@@ -75,5 +75,5 @@ jobs:
         run: >-
           docker run --rm mimic-agent:ci python -c
           "from fastapi.testclient import TestClient; from mimic.server import create_app;
-          r = TestClient(create_app()).get('/metrics'); assert r.status_code == 200, r.text;
+          r = TestClient(create_app(), base_url='http://localhost').get('/metrics'); assert r.status_code == 200, r.text;
           print(r.text.splitlines()[0])"

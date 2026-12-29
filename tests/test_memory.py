@@ -153,3 +153,20 @@ def test_a_looping_model_gets_one_more_try(monkeypatch):
     monkeypatch.setattr(httpx, "post", post)
     assert OllamaClient("http://x").chat_json("m", "s", "u", {}) == {"a": 1}
     assert sent[1]["repeat_penalty"] > 1 and sent[1]["temperature"] > 0
+
+
+def test_a_model_that_never_answers_gives_up_on_time(monkeypatch):
+    import time
+
+    import httpx
+    import pytest
+
+    from mimic.config import get_settings
+    from mimic.llm import ModelTimeout, OllamaClient
+
+    monkeypatch.setattr(get_settings(), "mimic_read_timeout", 0.3)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: time.sleep(5))
+    start = time.perf_counter()
+    with pytest.raises(ModelTimeout, match="MIMIC_READ_TIMEOUT"):
+        OllamaClient("http://x").chat_json("m", "s", "u", {})
+    assert time.perf_counter() - start < 2
