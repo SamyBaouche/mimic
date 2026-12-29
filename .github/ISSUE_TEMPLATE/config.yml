@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: User guide
+    url: https://github.com/SamyBaouche/mimic/blob/main/docs/GUIDE.md
+    about: Install, first form, everyday use and common problems
+  - name: Report a security problem privately
+    url: https://github.com/SamyBaouche/mimic/security/advisories/new
+    about: Please do not open a public issue for security problems

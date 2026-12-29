@@ -2,7 +2,15 @@
 
 Thanks for helping! Mimic is young, so real-world feedback is the most valuable contribution.
 
-## Good first contributions
+## Where to start
+
+- [**Good first issues**](https://github.com/SamyBaouche/mimic/issues?q=is%3Aopen+label%3A%22good+first+issue%22):
+  small, well-defined tasks (keyboard shortcuts, time left, pre-commit, French README...).
+- [**Help wanted**](https://github.com/SamyBaouche/mimic/issues?q=is%3Aopen+label%3A%22help+wanted%22)
+  and the [milestones](https://github.com/SamyBaouche/mimic/milestones) for what comes next.
+- Comment on an issue before starting so two people do not work on the same thing.
+
+## Other good first contributions
 
 - **A site where Mimic fails**: open an issue with the steps, what you expected, and the
   `--debug` output (remove any personal data first).

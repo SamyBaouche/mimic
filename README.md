@@ -567,6 +567,14 @@ A small accounts-payable app used to train and grade the agent.
 
 </details>
 
+## Contributing
+
+Mimic is open to contributions of every size. Start with a
+[good first issue](https://github.com/SamyBaouche/mimic/issues?q=is%3Aopen+label%3A%22good+first+issue%22),
+read [CONTRIBUTING.md](https://github.com/SamyBaouche/mimic/blob/main/CONTRIBUTING.md), and
+open an issue if Mimic fails on one of your (fake) invoices: that is the most useful report.
+If Mimic saves you time, a star helps other people find it.
+
 ## Roadmap
 
 - [ ] v1.4: fine-tune the vision model with QLoRA ([#4](https://github.com/SamyBaouche/mimic/issues/4)), retrain on drift ([#5](https://github.com/SamyBaouche/mimic/issues/5)),
