@@ -181,6 +181,7 @@
   #done p { color: var(--ink-2); font-size: 16px; }
   #done .stats { display: flex; gap: 28px; margin: 18px 0 26px; color: var(--ink-2); font-size: 14px; }
   #done .stats b { display: block; color: var(--ink); font-size: 22px; }
+  #done .stats em { font-style: normal; }
 
   .after { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; justify-content: center; }
   a.btn { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); line-height: 1; }
@@ -368,7 +369,7 @@
     <div class="stats">
       <span><b id="d-entered">0</b>entered</span>
       <span><b id="d-skipped">0</b>skipped</span>
-      <span><b id="d-avg">-</b>per invoice</span>
+      <span><b id="d-avg">-</b><em id="d-avg-why">per invoice</em></span>
     </div>
     <div class="after" id="after" hidden>
       <a class="btn big" id="b-excel" href="#" download>
@@ -634,6 +635,7 @@ function handle(e) {
     case "reading":
       S.running = true; view("work");
       $("screen-text").textContent = `Reading invoice ${e.index} of ${e.total}...`;
+      S.readSum = (S.readSum || 0) + (e.seconds || 0); S.readN = (S.readN || 0) + 1;
       log(`Read ${e.name} in ${e.seconds} s`);
       setButtons();
       return;
@@ -748,12 +750,17 @@ function handle(e) {
     case "run_done": {
       const r = e.report;
       Object.assign(S, { running: false, reviewing: false, confirming: false, current: null, paused: false });
-      let entered, skipped, avg = "-";
+      let entered, skipped, avg = "-", why = "per invoice";
       if (r.workflow) {
         entered = r.done; skipped = r.processed - r.done;
       } else {
         entered = Math.round(r.task_success_rate * r.executed); skipped = r.skipped_by_user;
-        if (S.entered && S.msSum) avg = `${(S.msSum / S.entered / 1000).toFixed(1)} s`;
+        if (S.entered && S.msSum) {
+          // reading happens before the form is filled: count both, it is what a person waits
+          const enter = S.msSum / S.entered / 1000, read = S.readN ? S.readSum / S.readN : 0;
+          avg = `${Math.round(read + enter)} s`;
+          why = read ? `per invoice: ${Math.round(read)} s to read, ${Math.round(enter)} s to enter` : "per invoice";
+        }
       }
       const all = entered + skipped + (r.workflow ? 0 : r.executed - entered);
       $("d-title").textContent = S.stopped ? "Stopped" : entered === all ? "All done" : `${entered} of ${all} entered`;
@@ -761,7 +768,7 @@ function handle(e) {
         : entered === all ? `${entered} ${entered === 1 ? "invoice" : "invoices"} entered`
         : "The others were skipped or need another try";
       S.stopped = false;
-      $("d-entered").textContent = entered; $("d-skipped").textContent = all - entered; $("d-avg").textContent = avg;
+      $("d-entered").textContent = entered; $("d-skipped").textContent = all - entered; $("d-avg").textContent = avg; $("d-avg-why").textContent = why;
       log(`Finished: ${entered} of ${all}`);
       $("after").hidden = !r.export;
       if (r.export) {
@@ -829,7 +836,7 @@ async function start(body) {
   $("log").innerHTML = ""; $("screen").hidden = true; $("screen-note").hidden = false;
   $("screen-text").textContent = "Reading invoices..."; $("fields").innerHTML = `<p class="placeholder">Values appear here</p>`;
   $("t-count").textContent = "Invoice"; $("t-title").textContent = "Getting ready"; msg("");
-  Object.assign(S, { tasks: {}, total: body.limit, finished: 0, stopped: false, failed: false }); $("queue").innerHTML = "";
+  Object.assign(S, { tasks: {}, total: body.limit, finished: 0, stopped: false, failed: false, readSum: 0, readN: 0 }); $("queue").innerHTML = "";
   view("work");
   const r = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) { view("home"); $("home-note").textContent = `Could not start: ${(await r.json()).detail}`; }

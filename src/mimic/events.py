@@ -46,12 +46,30 @@ class EventBus:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue(maxsize=500)
         with self._lock:
-            for event in self._history:
-                queue.put_nowait(event)
-            if self._last_frame:
-                queue.put_nowait(self._last_frame)
+            if not self._finished_long_ago():
+                for event in self._history:
+                    queue.put_nowait(event)
+                if self._last_frame:
+                    queue.put_nowait(self._last_frame)
             self._subscribers.append((loop, queue))
         return queue
+
+    # A page opened during a run (or just after) catches up on it; one opened the next morning
+    # starts fresh on the drop zone instead of yesterday's "All done".
+    REPLAY_AFTER_END_S = 15 * 60
+
+    def _finished_long_ago(self) -> bool:
+        if not self._history:
+            return False
+        last = self._history[-1]
+        ended = last.get("type") in (
+            "run_done",
+            "error",
+            "teach_done",
+            "teach_cancelled",
+            "teach_failed",
+        )
+        return ended and time.time() - last.get("ts", 0) > self.REPLAY_AFTER_END_S
 
     def unsubscribe(self, queue: asyncio.Queue) -> None:
         with self._lock:

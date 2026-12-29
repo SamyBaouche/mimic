@@ -4,6 +4,23 @@ All notable changes to Mimic. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-29
+
+### Security
+- The dashboard only answers to this computer: a request whose `Host` is not `localhost`,
+  `127.0.0.1` or `::1`, or a state change or WebSocket coming from another site's page, is
+  refused (DNS-rebinding protection, #16). Other host names can be allowed with
+  `MIMIC_ALLOWED_HOSTS` (the Docker setup allows `mimic` for Prometheus).
+
+### Fixed
+- A model that never finishes its answer no longer holds a document for hours: each answer
+  has a total deadline (`MIMIC_READ_TIMEOUT`, 300 s), and in the dashboard a document that
+  cannot be read is shown with empty fields to type or skip instead of stopping the batch (#17).
+- The done screen's time per invoice now counts reading as well as entering, and shows both
+  ("13 s per invoice: 8 s to read, 5 s to enter") (#18).
+- Opening the dashboard long after a run (15 min) starts on the drop zone instead of the old
+  "All done" screen (#21).
+
 ## [1.3.0] - 2026-12-29
 
 Every number now says how sure it is, Mimic is measured on bad documents, and it runs like a

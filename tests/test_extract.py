@@ -218,6 +218,22 @@ class TruthExtractor:
         return Extraction(path.name, fields, 0.01)
 
 
+def test_an_unreadable_document_does_not_stop_the_batch(skill, docs):
+    from mimic.run import records_from_documents as read_all
+
+    class Breaks(TruthExtractor):
+        def extract(self, path, specs):
+            if path.name.endswith("0001.pdf"):
+                raise TimeoutError("The model did not answer within 300 s")
+            return super().extract(path, specs)
+
+    records, titles, flags, _ = read_all(skill, docs, Breaks(docs), {"category": CATEGORIES})
+    assert len(records) == 6  # every document is still there
+    broken = titles.index(next(t for t in titles if t.endswith("0001.pdf")))
+    assert all(v is None for k, v in records[broken].items() if k in flags[broken])
+    assert all("could not read it" in why for why in flags[broken].values())
+
+
 def test_evaluation_reports_accuracy_and_flagged_errors(skill, docs):
     specs = field_specs(skill, {"category": CATEGORIES})
     mapping = {p: p for p in skill.parameters}

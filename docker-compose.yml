@@ -15,6 +15,7 @@ services:
     environment:
       OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
       MIMIC_PROFILE: ${MIMIC_PROFILE:-standard}
+      MIMIC_ALLOWED_HOSTS: mimic  # Prometheus scrapes http://mimic:8765/metrics
     ports:
       - "127.0.0.1:8765:8765"  # dashboard, this computer only (it has no sign-in)
       - "127.0.0.1:8001:8001"  # demo app

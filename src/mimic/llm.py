@@ -23,6 +23,34 @@ def _check(r: httpx.Response) -> None:
     )
 
 
+class ModelTimeout(TimeoutError):
+    pass
+
+
+def within(seconds: float, call):
+    """Run `call` but give up after `seconds` in total. httpx's timeout only limits each wait
+    between two bytes, so a model that keeps answering slowly (or a stuck connection) could
+    otherwise hold a document for hours."""
+    import threading
+
+    box: dict = {}
+
+    def run():
+        try:
+            box["value"] = call()
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the caller's thread
+            box["error"] = exc
+
+    worker = threading.Thread(target=run, daemon=True, name="mimic-model-call")
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise ModelTimeout(f"The model did not answer within {seconds:.0f} s (MIMIC_READ_TIMEOUT)")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 class OllamaClient:
     def __init__(self, host: str | None = None, timeout: float = 120.0):
         settings = get_settings()
@@ -49,7 +77,10 @@ class OllamaClient:
             "messages": [{"role": "system", "content": system}, user_msg],
         }
         for attempt in (1, 2):
-            r = httpx.post(f"{self.host}/api/chat", json=body, timeout=self.timeout)
+            r = within(
+                get_settings().mimic_read_timeout,
+                lambda: httpx.post(f"{self.host}/api/chat", json=body, timeout=self.timeout),
+            )
             if attempt == 1 and r.status_code == 500 and "repeat" in r.text.lower():
                 # Ollama stopped a model that was looping: one more try, nudged away from it.
                 body["options"] = {**body["options"], "temperature": 0.2, "repeat_penalty": 1.15}
