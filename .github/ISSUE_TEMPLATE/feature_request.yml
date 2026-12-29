@@ -1,0 +1,23 @@
+name: Feature request
+description: An idea to make Mimic more useful
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is slow, missing or annoying today? Who has this problem?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would you like Mimic to do?
+    validations:
+      required: true
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything else
+      description: Other tools that do it well, screenshots, sample (fake) documents
