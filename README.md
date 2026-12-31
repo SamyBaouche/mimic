@@ -563,7 +563,7 @@ A small accounts-payable app used to train and grade the agent.
 | Machine learning | XGBoost · scikit-learn · MLflow (tracking, model registry) · bootstrap CIs |
 | Operations | Docker · Docker Compose (NVIDIA GPU) · Prometheus · Grafana |
 | Dashboard & CLI | FastAPI · WebSocket · Chrome DevTools Protocol screencast · `mimic` CLI |
-| Quality | pytest (327 tests on Linux, Windows, macOS) · Ruff · GitHub Actions · Docker build in CI |
+| Quality | pytest (343 tests on Linux, Windows, macOS) · Ruff · GitHub Actions · Docker build in CI |
 
 </details>
 
