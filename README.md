@@ -4,6 +4,8 @@
 
 ### Any invoice in. Clean books out.
 
+[Lire le README en français](README.fr.md)
+
 **A local AI agent that reads your invoices and types them into your accounting software.<br/>
 Show it your form once. It fills every invoice the same way, and asks you before it sends.**
 
